@@ -15,7 +15,7 @@ import { DEFAULT_FILTERS, useFilters, useWeights } from "@/lib/songmatch/store";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s.ref === "string" ? { ref: s.ref } : {}),
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" ? { ref: s["ref"] } : {}),
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },

@@ -10,7 +10,7 @@ import {
 
 const cosine = (a: number[], b: number[]) => {
   let dot = 0, na = 0, nb = 0;
-  a.forEach((v, i) => { dot += v * b[i]; na += v * v; nb += b[i] * b[i]; });
+  a.forEach((v, i) => { const w = b[i] ?? 0; dot += v * w; na += v * v; nb += w * w; });
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 };
 /** Stretch cosine (mostly 0.6–1) into a readable 0–100 score. */

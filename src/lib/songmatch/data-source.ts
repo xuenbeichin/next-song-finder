@@ -54,7 +54,7 @@ export const mockDataSource: MusicDataSource = {
   },
   randomTrack(excludeId) {
     const pool = CATALOG.filter((t) => t.id !== excludeId);
-    return pool[Math.floor(Math.random() * pool.length)];
+    return pool[Math.floor(Math.random() * pool.length)] ?? CATALOG[0]!;
   },
 };
 

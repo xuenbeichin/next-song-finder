@@ -30,8 +30,8 @@ export function SearchBox({ onSelect, onNotFound, onSurprise }: Props) {
       const n = q.trim().toLowerCase();
       return r.title.toLowerCase() === n || `${r.title} ${r.artist}`.toLowerCase() === n;
     });
-    if (exact || results.length === 1) return pick(exact ?? results[0]);
-    if (results.length && open) return pick(results[active] ?? results[0]);
+    if (exact || results.length === 1) return pick((exact ?? results[0])!);
+    if (results.length && open) return pick((results[active] ?? results[0])!);
     setOpen(false);
     onNotFound(q.trim(), dataSource.closeMatches(q));
   };
