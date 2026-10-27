@@ -52,7 +52,7 @@ function explain(ref: Track, t: Track, scores: DimensionScores, weights: Weights
     .slice(0, 2);
   const body = top.map((d) => phrase[d]).join(" and ");
   const prefix = ref.artist === t.artist ? "Same artist — " : "";
-  return `${prefix}Similar ${body}.`;
+  return `${prefix}Shares ${body}.`;
 }
 
 export function recommend(ref: Track, catalog: Track[], weights: Weights): Recommendation[] {

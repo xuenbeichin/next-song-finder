@@ -8,3 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- SongMatch UI only talks to `MusicDataSource` in src/lib/songmatch/data-source.ts; swap the mock for a real catalog/audio-feature API there so components stay unchanged.
+- Product name lives only in src/lib/songmatch/brand.ts so it can be renamed in one place.
