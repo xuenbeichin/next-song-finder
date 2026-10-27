@@ -1,24 +1,245 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, FlaskConical, SearchX, SlidersHorizontal, X } from "lucide-react";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AlbumArt } from "@/components/songmatch/AlbumArt";
+import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
+import { ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
+import { SearchBox } from "@/components/songmatch/SearchBox";
+import { BRAND } from "@/lib/songmatch/brand";
+import { DEMO_REFERENCE_ID, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
+import { dataSource } from "@/lib/songmatch/data-source";
+import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
+import { DEFAULT_FILTERS, useFilters, useWeights } from "@/lib/songmatch/store";
+import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track } from "@/lib/songmatch/types";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s.ref === "string" ? { ref: s.ref } : {}),
+  head: () => ({
+    meta: [
+      { title: `${BRAND.name} — Find songs like the ones you love` },
+      { name: "description", content: BRAND.tagline + " Ranked matches by vocals, mood, instrumentation and more." },
+      { property: "og:title", content: `${BRAND.name} — Find songs like the ones you love` },
+      { property: "og:description", content: BRAND.tagline },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Discover,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const SORTS: { v: SortKey; label: string }[] = [
+  { v: "best", label: "Best overall match" },
+  { v: "vocals", label: "Best vocal match" },
+  { v: "instrumentation", label: "Best instrumental match" },
+  { v: "underground", label: "Most underground" },
+  { v: "popular", label: "Most popular" },
+  { v: "newest", label: "Newest" },
+  { v: "oldest", label: "Oldest" },
+];
+
+function Discover() {
+  const { ref } = Route.useSearch();
+  const navigate = useNavigate({ from: "/" });
+  const reference = dataSource.getTrack(ref ?? DEMO_REFERENCE_ID) ?? dataSource.getTrack(DEMO_REFERENCE_ID)!;
+  const [filters, setFilters] = useFilters();
+  const [weights, setWeights] = useWeights();
+  const [candidates, setCandidates] = useState<Track[] | null>(null);
+  const [error, setError] = useState(false);
+  const [notFound, setNotFound] = useState<{ q: string; close: Track[] } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setCandidates(null);
+    setError(false);
+    dataSource.getCandidates(reference).then(
+      (c) => live && setCandidates(c),
+      () => live && setError(true),
+    );
+    return () => { live = false; };
+  }, [reference.id, attempt]);
+
+  const select = (t: Track) => {
+    setNotFound(null);
+    navigate({ search: { ref: t.id } });
+  };
+
+  const results = useMemo(
+    () => (candidates ? applyFilters(recommend(reference, candidates, weights), filters, reference) : []),
+    [candidates, reference, weights, filters],
+  );
+
+  const chips = activeChips(filters, reference.artist, setFilters);
+  const resetAll = () => setFilters(DEFAULT_FILTERS);
+  const panel = (
+    <FiltersPanel filters={filters} setFilters={setFilters} weights={weights} setWeights={setWeights} referenceArtist={reference.artist} onReset={resetAll} />
+  );
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <main>
+      <section className="bg-hero">
+        <div className="mx-auto max-w-3xl px-4 pb-10 pt-14 text-center sm:pt-20">
+          <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">
+            Songs that sound like <span className="text-primary">your song.</span>
+          </h1>
+          <p className="mx-auto mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">{BRAND.tagline}</p>
+          <div className="mt-8 text-left">
+            <SearchBox
+              onSelect={select}
+              onNotFound={(q, close) => setNotFound({ q, close })}
+              onSurprise={() => select(dataSource.randomTrack(reference.id))}
+            />
+          </div>
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
+        {notFound && (
+          <div className="fade-up mb-6 rounded-2xl border border-border bg-card p-5" role="status">
+            <div className="flex items-start gap-3">
+              <SearchX className="mt-0.5 h-5 w-5 text-muted-foreground" />
+              <div className="flex-1">
+                <p className="font-semibold">We couldn't find “{notFound.q}”</p>
+                <p className="text-sm text-muted-foreground">The sample catalog is small for now. Did you mean one of these?</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {notFound.close.map((t) => (
+                    <button key={t.id} type="button" onClick={() => select(t)} className="flex items-center gap-2 rounded-full border border-border py-1 pl-1 pr-3 text-sm hover:border-primary/50">
+                      <AlbumArt track={t} className="h-7 w-7 rounded-full" /> {t.title} <span className="text-muted-foreground">· {t.artist}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="button" aria-label="Dismiss" onClick={() => setNotFound(null)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+            </div>
+          </div>
+        )}
+
+        {/* Reference */}
+        <section aria-label="Reference song" className="fade-up relative mb-8 overflow-hidden rounded-3xl border border-border bg-card p-5 sm:p-6" key={reference.id}>
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <AlbumArt track={reference} className="h-28 w-28 rounded-2xl shadow-2xl sm:h-32 sm:w-32" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Matching against</p>
+              <h2 className="mt-1 truncate text-2xl font-bold sm:text-3xl">{reference.title}</h2>
+              <p className="text-muted-foreground">
+                {reference.artist}{reference.album && ` · ${reference.album}`}{reference.year && ` · ${reference.year}`}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+                {reference.genres.map((g) => <span key={g} className="rounded-full bg-accent px-2.5 py-0.5">{g}</span>)}
+                <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{reference.features.bpm} BPM</span>
+                <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
+              </div>
+            </div>
+            <SaveButton id={reference.id} title={`${reference.title} — ${reference.artist}`} />
+          </div>
+          {dataSource.isSample && (
+            <p className="mt-4 flex items-start gap-2 rounded-xl bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+              <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Sample recommendations from a small demo catalog with hand-written descriptors — not verified audio analysis.
+            </p>
+          )}
+        </section>
+
+        <div className="grid gap-8 lg:grid-cols-[320px_1fr]">
+          <aside className="hidden lg:block">
+            <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-border bg-card p-5">{panel}</div>
+          </aside>
+
+          <section aria-label="Similar songs">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto text-xl font-bold">
+                Similar songs {candidates && <span className="text-muted-foreground">({results.length})</span>}
+              </h2>
+              <Sheet>
+                <SheetTrigger asChild>
+                  <button type="button" className="inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-2 text-sm font-medium lg:hidden">
+                    <SlidersHorizontal className="h-4 w-4" /> Filters{chips.length > 0 && ` (${chips.length})`}
+                  </button>
+                </SheetTrigger>
+                <SheetContent side="left" className="w-[88vw] max-w-sm overflow-y-auto border-border bg-card">
+                  <SheetTitle className="sr-only">Filters and priorities</SheetTitle>
+                  <div className="pt-4">{panel}</div>
+                </SheetContent>
+              </Sheet>
+              <label className="sr-only" htmlFor="sort">Sort by</label>
+              <select
+                id="sort"
+                value={filters.sort}
+                onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as SortKey }))}
+                className="rounded-full border border-border bg-card px-3.5 py-2 text-sm"
+              >
+                {SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
+              </select>
+            </div>
+
+            <p className="mb-3 text-xs text-muted-foreground">
+              Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all qualities equally"}
+              {filters.preferUnderground && " · boosting lesser-known artists"}
+            </p>
+
+            {chips.length > 0 && (
+              <div className="mb-4 flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+                {chips.map((c) => (
+                  <button key={c.label} type="button" onClick={c.remove} className="fade-up inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/25">
+                    {c.label} <X className="h-3 w-3" aria-label="remove" />
+                  </button>
+                ))}
+                <button type="button" onClick={resetAll} className="px-2 text-xs text-muted-foreground hover:text-foreground">Clear all</button>
+              </div>
+            )}
+
+            {error ? (
+              <Empty icon={<AlertTriangle className="h-6 w-6" />} title="Recommendations didn't load" body="Something went wrong fetching matches.">
+                <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
+              </Empty>
+            ) : !candidates ? (
+              <ul className="space-y-3" aria-busy="true" aria-label="Loading recommendations">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <li key={i} className="flex gap-4 rounded-2xl border border-border bg-card p-4">
+                    <Skeleton className="h-16 w-16 rounded-lg bg-muted" />
+                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2 bg-muted" /><Skeleton className="h-3 w-1/3 bg-muted" /><Skeleton className="h-3 w-3/4 bg-muted" /></div>
+                  </li>
+                ))}
+              </ul>
+            ) : results.length === 0 ? (
+              <Empty icon={<SearchX className="h-6 w-6" />} title="No songs match these filters" body="Try widening the popularity or release range, or removing a genre.">
+                <button type="button" onClick={resetAll} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Reset filters</button>
+              </Empty>
+            ) : (
+              <ol className="space-y-3" aria-live="polite">
+                {results.map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} />)}
+              </ol>
+            )}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function Empty({ icon, title, body, children }: { icon: React.ReactNode; title: string; body: string; children?: React.ReactNode }) {
+  return (
+    <div className="fade-up grid place-items-center rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+      <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-secondary text-muted-foreground">{icon}</div>
+      <p className="font-semibold">{title}</p>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{body}</p>
+      {children && <div className="mt-4">{children}</div>}
     </div>
   );
+}
+
+function activeChips(f: Filters, refArtist: string, set: (fn: (f: Filters) => Filters) => void) {
+  const out: { label: string; remove: () => void }[] = [];
+  if (f.artistMode === "exclude-ref") out.push({ label: `Excluding ${refArtist}`, remove: () => set((p) => ({ ...p, artistMode: "any" })) });
+  if (f.artistMode === "choose")
+    f.artists.forEach((a) => out.push({ label: a, remove: () => set((p) => ({ ...p, artists: p.artists.filter((x) => x !== a) })) }));
+  if (f.popularity[0] > 0 || f.popularity[1] < 100)
+    out.push({ label: `Popularity ${f.popularity[0]}–${f.popularity[1]}`, remove: () => set((p) => ({ ...p, popularity: [0, 100] })) });
+  if (f.preferUnderground) out.push({ label: "Lesser-known first", remove: () => set((p) => ({ ...p, preferUnderground: false })) });
+  f.genres.forEach((g) => out.push({ label: g, remove: () => set((p) => ({ ...p, genres: p.genres.filter((x) => x !== g) })) }));
+  if (f.years[0] !== YEAR_BOUNDS[0] || f.years[1] !== YEAR_BOUNDS[1])
+    out.push({ label: `${f.years[0]}–${f.years[1]}`, remove: () => set((p) => ({ ...p, years: [...YEAR_BOUNDS] })) });
+  return out;
 }
