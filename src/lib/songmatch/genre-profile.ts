@@ -79,7 +79,7 @@ const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).
 export function genreSimilarity(ref: Track, t: Track): [number, CategoryDetail] {
   const a = genreProfile(ref), b = genreProfile(t);
   const sources = Array.from(new Set([...a.sources, ...b.sources]));
-  const basis = `${sources.join(" + ") || "No genre data"}. Deezer genres are broad catalog labels; MusicBrainz tags are added by the community and aren't official.`;
+  const basis = "Based on broad genre labels and listener style tags.";
   if (!a.families.size && !a.styles.length || !b.families.size && !b.styles.length) {
     return [0, { text: "Genre unknown for one of these songs — not enough data to compare.", confidence: "metadata", basis }];
   }

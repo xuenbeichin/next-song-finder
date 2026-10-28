@@ -183,32 +183,25 @@ export function Instruments({ track, compact }: { track: Track; compact?: boolea
   if (credits === undefined) return <div className={wrap}><span className="text-muted-foreground">Looking up instrument credits…</span></div>;
 
   if (!uncataloged) {
-    const link = credits!.recordingId ? `https://musicbrainz.org/recording/${credits!.recordingId}` : track.isrc ? `https://musicbrainz.org/isrc/${track.isrc}` : null;
     return (
       <div className={wrap}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Verified credits:</span>
+          <span className="font-medium">Instruments:</span>
           <span>{credits!.instruments.join(", ")}</span>
-          <ConfidenceBadge level="verified" basis="Performer credits listed for this exact recording in MusicBrainz, an open, community-edited music encyclopedia. Coverage varies; an instrument missing here may still be on the song." />
         </div>
-        {link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Source: MusicBrainz credits <ExternalLink className="h-3 w-3" /></a>}
       </div>
     );
   }
 
   return (
     <div className={wrap}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">Verified credits:</span>
-        <span className="text-muted-foreground">Not cataloged — MusicBrainz has no instrument credits for this recording.</span>
-      </div>
       {!track.previewUrl ? (
         <p className="text-muted-foreground">Instrumentation unavailable.</p>
       ) : (
         <div className="rounded-md border border-dashed border-border p-2">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <span className="font-medium">Estimated Acoustic Profile (In-Browser AI Scan)</span>
-            <ConfidenceBadge level="estimated" basis="Worked out in your browser from the 30-second preview's sound spectrum. It names broad sound families, not specific credited instruments, and can be wrong. The audio never leaves your device, and this does not affect any match score." />
+            <ConfidenceBadge level="estimated" basis="Estimated from the song preview. It names broad sound families, not specific instruments, and can be wrong." />
           </div>
           {scan === undefined ? <span className="text-muted-foreground">Scanning the preview…</span>
             : scan.status === "found" ? <span>{scan.detected.map((d) => d.name).join(" · ")}</span>
