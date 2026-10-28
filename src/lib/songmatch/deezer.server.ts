@@ -138,6 +138,10 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   if (/rock|metal/i.test(genre) && slowOrSad) queries.add("power ballads");
   if (genre && word) queries.add(`${genre} ${word}`);
   else if (genre) queries.add(`${genre} ${slowOrSad ? "ballads" : "classics"}`);
+  // Songs sharing the title's key image (e.g. "rain"), via curated playlists like "Rain songs".
+  const STOP = new Set(["the", "you", "your", "with", "love", "feat", "this", "that", "from", "version", "remaster", "live", "edit", "what", "when"]);
+  const word0 = ref.title.toLowerCase().replace(/\(.*?\)/g, "").split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !STOP.has(w)).sort((a, b) => b.length - a.length)[0];
+  if (word0) queries.add(`${word0} songs`);
   extraGenres.slice(0, 3).forEach((g) => queries.add(`${g} ${word || "essentials"}`));
   const found = await pool([...queries], 3, async (q) => {
     const r = await cached(`/search/playlist?q=${enc(q)}&limit=6`);
@@ -148,13 +152,6 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
     const lists = await pool(pls, 2, (pl) => cached(`/playlist/${pl["id"]}/tracks?limit=60`));
     return lists.map((l, k) => ((l?.["data"] ?? []) as J[]).map((t) => ({ ...toTrack(t), playlist: String(pls[k]!["title"]) })));
   }).then((x) => x.flat());
-  // Songs sharing the title's key image (e.g. "rain"), kept to the reference's genre later by scoring.
-  const STOP = new Set(["the", "you", "your", "with", "love", "feat", "this", "that", "from", "version", "remaster", "live", "edit"]);
-  const word0 = ref.title.toLowerCase().replace(/\(.*?\)/g, "").split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !STOP.has(w)).sort((a, b) => b.length - a.length)[0];
-  if (word0) {
-    const r = await cached(`/search/track?q=${enc(`track:"${word0}"`)}&order=RANKING&limit=25`);
-    found.push(((r?.["data"] ?? []) as J[]).map((t) => ({ ...toTrack(t), playlist: `songs titled with “${word0}”` })));
-  }
   // interleave so every query contributes
   const out: Track[] = [];
   const max = Math.max(0, ...found.map((f) => f.length));
