@@ -69,7 +69,8 @@ export function analyseTimbre(samples: Float32Array, sr: number, size = 2048, ho
 
   const detected: { name: string; strength: number }[] = [];
   const clamp = (x: number) => Math.max(0, Math.min(1, x));
-  const perc = clamp((peaks - 0.8) / 2.5);
+  const hi = share("presence") + share("air");
+  const perc = hi > 0.03 && sd > mean * 0.5 ? clamp((peaks - 0.8) / 2.5) : 0;
   if (perc > 0.3) detected.push({ name: "Drums / percussion", strength: perc });
   const bass = clamp((share("sub") + share("low") * 0.5 - 0.15) / 0.35);
   if (bass > 0.3) detected.push({ name: "Bass (low-end instrument)", strength: bass });
