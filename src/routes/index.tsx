@@ -20,7 +20,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
-      { name: "description", content: BRAND.tagline + " Ranked matches by listener overlap, genre, lyrical theme and sound." },
+      { name: "description", content: BRAND.tagline + " Ranked matches by theme, genre and musical composition." },
       { property: "og:title", content: `${BRAND.name} — Find songs like the ones you love` },
       { property: "og:description", content: BRAND.tagline },
       { property: "og:type", content: "website" },
@@ -34,10 +34,9 @@ const PAGE = 10;
 
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
-  { v: "listeners", label: "Best listener overlap" },
   { v: "genre", label: "Best genre match" },
   { v: "theme", label: "Closest theme" },
-  { v: "composition", label: "Closest sound profile" },
+  { v: "composition", label: "Closest composition" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
   { v: "newest", label: "Newest" },

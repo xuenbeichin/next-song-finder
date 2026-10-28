@@ -18,7 +18,7 @@ function slot(): Promise<void> {
 async function get(path: string, attempt = 0): Promise<J | null> {
   await slot();
   try {
-    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
+    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json", "Accept-Language": "en" } });
     if (!res.ok) {
       console.error(`Catalog request failed [${res.status}] ${path}`);
       return null;
@@ -138,6 +138,10 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   if (/rock|metal/i.test(genre) && slowOrSad) queries.add("power ballads");
   if (genre && word) queries.add(`${genre} ${word}`);
   else if (genre) queries.add(`${genre} ${slowOrSad ? "ballads" : "classics"}`);
+  // Songs sharing the title's key image (e.g. "rain"), via curated playlists like "Rain songs".
+  const STOP = new Set(["the", "you", "your", "with", "love", "feat", "this", "that", "from", "version", "remaster", "live", "edit", "what", "when"]);
+  const word0 = ref.title.toLowerCase().replace(/\(.*?\)/g, "").split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !STOP.has(w)).pop();
+  if (word0) queries.add(`songs about ${word0}`);
   extraGenres.slice(0, 3).forEach((g) => queries.add(`${g} ${word || "essentials"}`));
   const found = await pool([...queries], 3, async (q) => {
     const r = await cached(`/search/playlist?q=${enc(q)}&limit=6`);
@@ -175,8 +179,8 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
   ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
-  themed.forEach((t) => { if (list.length < related_n + 40) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 70), 6, (t) => enrich(t));
+  themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
+  return pool(list.slice(0, 80), 6, (t) => enrich(t));
 }
 
 export async function genreList(): Promise<string[]> {

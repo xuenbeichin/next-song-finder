@@ -9,19 +9,13 @@ const ref = mk({ id: "1", artistId: "10", genres: ["Alternative", "Rock"], bpm: 
 
 describe("similarity", () => {
   it("weights the overall score by chosen priorities", () => {
-    const s = { listeners: 100, genre: 0, theme: 0, composition: 0 };
-    expect(weightedScore(s, { listeners: 100, genre: 0, theme: 0, composition: 0 })).toBe(100);
-    expect(weightedScore(s, { listeners: 50, genre: 50, theme: 0, composition: 0 })).toBe(50);
-    expect(weightedScore(s, { listeners: 0, genre: 0, theme: 0, composition: 0 })).toBe(25);
+    const s = { theme: 100, genre: 0, composition: 0 };
+    expect(weightedScore(s, { theme: 100, genre: 0, composition: 0 })).toBe(100);
+    expect(weightedScore(s, { theme: 50, genre: 50, composition: 0 })).toBe(50);
+    expect(weightedScore(s, { theme: 0, genre: 0, composition: 0 })).toBe(33);
   });
-  it("closer related artists score higher on listener overlap", () => {
-    const a = categoryBreakdown(ref, mk({ id: "2", relatedRank: 0 })).scores.listeners;
-    const b = categoryBreakdown(ref, mk({ id: "3", relatedRank: 8 })).scores.listeners;
-    expect(a).toBeGreaterThan(b);
-  });
-  it("same artist is verified, genre labels are metadata", () => {
+  it("genre labels are metadata", () => {
     const d = categoryBreakdown(ref, mk({ id: "2", artistId: "10", relatedRank: -1, genres: ["Rock"] })).details;
-    expect(d.listeners.confidence).toBe("verified");
     expect(d.genre.confidence).toBe("metadata");
   });
   it("unknown sound details score 0 instead of being invented", () => {
@@ -41,5 +35,10 @@ describe("similarity", () => {
     const same = categoryBreakdown(r, mk({ id: "2", lyrics: { status: "found", themes: ["Heartbreak"], valence: -0.5, cues: {} } })).scores.theme;
     const diff = categoryBreakdown(r, mk({ id: "3", lyrics: { status: "found", themes: ["Party & nightlife"], valence: 0.8, cues: {} } })).scores.theme;
     expect(same).toBeGreaterThan(diff);
+  });
+  it("similarity is song-based: same artist alone doesn't raise the score", () => {
+    const a = recommend(ref, [mk({ id: "2", artistId: "10", relatedRank: -1 })], DEFAULT_WEIGHTS)[0]!;
+    const b = recommend(ref, [mk({ id: "3", artistId: "99" })], DEFAULT_WEIGHTS)[0]!;
+    expect(a.overall).toBe(b.overall);
   });
 });

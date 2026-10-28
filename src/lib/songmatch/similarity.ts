@@ -10,27 +10,19 @@ import {
   type Weights,
 } from "./types";
 import { moodLabel } from "./lyric-themes";
+import { listenWhen } from "./listen-when";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const pct = (x: number) => Math.round(clamp01(x) * 100);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-function listenersOf(t: Track): [number, CategoryDetail] {
+/** Where the candidate came from. Used for context only, not scoring (similarity is song-to-song). */
+export function foundVia(t: Track): string {
   const r = t.relatedRank;
-  if (r === undefined && t.playlist) {
-    return [40, { text: `Listed in the public playlist “${t.playlist}”, found by searching this song's genre and theme.`, confidence: "metadata", basis: "Playlist co-listing from Deezer; weaker than a direct fans-also-play link." }];
-  }
-  if (r === -1) {
-    return [100, { text: "Same artist.", confidence: "verified", basis: "Both songs are credited to the same artist in the catalog." }];
-  }
-  if (r === undefined) {
-    return [0, { text: "No listener link to the original artist.", confidence: "metadata", basis: "Not in the catalog's related-artists list for the original." }];
-  }
-  return [pct(1 - r * 0.06), {
-    text: `#${r + 1} on the list of artists fans of the original also play.`,
-    confidence: "metadata",
-    basis: "From Deezer's related-artists list, which is built from listener behaviour.",
-  }];
+  if (r === -1) return "Same artist.";
+  if (r !== undefined) return `By an artist fans of the original also play (#${r + 1} on Deezer's list).`;
+  if (t.playlist) return `Found in “${t.playlist}”.`;
+  return "From the catalog.";
 }
 
 function genreOf(ref: Track, t: Track): [number, CategoryDetail] {
@@ -83,26 +75,25 @@ function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
     parts.push({ name: "length", score: clamp01(1 - Math.abs(ref.durationSec - t.durationSec) / 180), note: `${fmt(t.durationSec)} vs ${fmt(ref.durationSec)}` });
   }
   if (!parts.length) {
-    return [0, { text: "Sound details unknown for this song.", confidence: "metadata", basis: "The catalog has no tempo, loudness or length for it." }];
+    return [0, { text: "Composition details unknown for this song.", confidence: "metadata", basis: "The catalog has no tempo, loudness or length for it." }];
   }
   const score = parts.reduce((s, p) => s + p.score, 0) / parts.length;
   const hasTempo = parts.some((p) => p.name === "tempo");
   return [pct(score), {
     text: `${parts.map((p) => p.note).join(" · ")}.`,
     confidence: "estimated",
-    basis: `Compares ${list(parts.map((p) => p.name))} reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} Key and chords aren't available, so this is a rough guide.`,
+    basis: `Compares ${list(parts.map((p) => p.name))} reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} No chord or key data is connected yet, so chords aren't compared.`,
   }];
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 export function categoryBreakdown(ref: Track, t: Track) {
-  const [listeners, ld] = listenersOf(t);
   const [genre, gd] = genreOf(ref, t);
   const [theme, td] = themeOf(ref, t);
   const [composition, cd] = compositionOf(ref, t);
-  const scores: DimensionScores = { listeners, genre, theme, composition };
-  return { scores, details: { listeners: ld, genre: gd, theme: td, composition: cd } };
+  const scores: DimensionScores = { theme, genre, composition };
+  return { scores, details: { theme: td, genre: gd, composition: cd } };
 }
 
 /** Weighted mean of category scores. All-zero weights fall back to equal weighting. */
@@ -135,6 +126,8 @@ export function recommend(ref: Track, candidates: Track[], weights: Weights): Re
         details,
         overall: weightedScore(scores, weights),
         explanation: summarize(ref, t, scores),
+        foundVia: foundVia(t),
+        listenWhen: listenWhen(t),
         sameArtist: t.artistId === ref.artistId,
       };
     });
@@ -157,7 +150,6 @@ export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Re
   });
   const by: Record<Filters["sort"], (a: Recommendation, b: Recommendation) => number> = {
     best: (a, b) => rankScore(b, f.preferUnderground) - rankScore(a, f.preferUnderground),
-    listeners: (a, b) => b.scores.listeners - a.scores.listeners,
     genre: (a, b) => b.scores.genre - a.scores.genre,
     theme: (a, b) => b.scores.theme - a.scores.theme,
     composition: (a, b) => b.scores.composition - a.scores.composition,
