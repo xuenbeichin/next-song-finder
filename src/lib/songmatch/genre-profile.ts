@@ -1,0 +1,105 @@
+import { classify, familiesOf, styleSimilarity, type Family } from "./genre-taxonomy";
+import type { CategoryDetail, StyleTags, Track } from "./types";
+
+type Weighted = { key: string; w: number; source: "track" | "artist" };
+export interface GenreProfile {
+  families: Map<Family, number>;
+  /** specific styles from community tags (track-level outranks artist-level) */
+  styles: Weighted[];
+  sources: string[];
+}
+
+const norm = (tags: { name: string; count: number }[]) => {
+  const max = Math.max(1, ...tags.map((t) => t.count));
+  return tags.map((t) => ({ name: t.name, w: Math.max(0.2, t.count / max) }));
+};
+
+export function genreProfile(t: Track): GenreProfile {
+  const families = new Map<Family, number>();
+  const add = (f: Family, w: number) => families.set(f, Math.max(families.get(f) ?? 0, w));
+  const sources: string[] = [];
+  for (const g of t.genres) {
+    const c = classify(g);
+    if (c?.kind === "family") add(c.key, 1);
+    else if (c?.kind === "style") familiesOf(c.key).forEach((f) => add(f, 1));
+  }
+  if (t.genres.length) sources.push("Deezer genre");
+  const styles: Weighted[] = [];
+  const style: StyleTags | null | undefined = t.style;
+  if (style) {
+    const take = (tags: { name: string; count: number }[], source: "track" | "artist", scale: number) => {
+      for (const { name, w } of norm(tags)) {
+        const c = classify(name);
+        if (!c) continue;
+        if (c.kind === "family") { add(c.key, w * scale); continue; }
+        const prev = styles.find((s) => s.key === c.key);
+        if (prev) prev.w = Math.max(prev.w, w * scale);
+        else styles.push({ key: c.key, w: w * scale, source });
+        familiesOf(c.key).forEach((f) => add(f, w * scale * 0.8));
+      }
+    };
+    const before = styles.length;
+    take(style.recording, "track", 1);
+    const trackSpecific = styles.length > before;
+    // Artist style informs the song but never outweighs track-specific evidence.
+    take(style.artist, "artist", trackSpecific ? 0.35 : 0.7);
+    if (style.recording.length || style.artist.length) sources.push("MusicBrainz community tags");
+  }
+  return { families, styles, sources };
+}
+
+/** Weighted best-match average from a's styles into b's. */
+function directed(a: Weighted[], b: Weighted[]): number {
+  let num = 0, den = 0;
+  for (const x of a) {
+    const best = Math.max(0, ...b.map((y) => styleSimilarity(x.key, y.key) * Math.min(1, y.w + 0.3)));
+    num += x.w * best; den += x.w;
+  }
+  return den ? num / den : 0;
+}
+
+function familyOverlap(a: Map<Family, number>, b: Map<Family, number>): number {
+  let inter = 0, total = 0;
+  for (const f of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(f) ?? 0, y = b.get(f) ?? 0;
+    inter += Math.min(x, y); total += Math.max(x, y);
+  }
+  return total ? inter / total : 0;
+}
+
+const BROAD_CAP = 0.5;
+const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).slice(0, n).map((s) => s.key);
+
+/**
+ * Hierarchical genre similarity (0–100).
+ * - Only broad labels on either side → at most 50%, low confidence.
+ * - Both sides have specific community styles → 20% broad family + 80% style match,
+ *   so conflicting specific styles pull the score down even when "Pop" is shared.
+ */
+export function genreSimilarity(ref: Track, t: Track): [number, CategoryDetail] {
+  const a = genreProfile(ref), b = genreProfile(t);
+  const sources = Array.from(new Set([...a.sources, ...b.sources]));
+  const basis = `${sources.join(" + ") || "No genre data"}. Deezer genres are broad catalog labels; MusicBrainz tags are added by the community and aren't official.`;
+  if (!a.families.size && !a.styles.length || !b.families.size && !b.styles.length) {
+    return [0, { text: "Genre unknown for one of these songs — not enough data to compare.", confidence: "metadata", basis }];
+  }
+  const broad = familyOverlap(a.families, b.families);
+  const sharedFam = [...a.families.keys()].filter((f) => b.families.has(f));
+  if (!a.styles.length || !b.styles.length) {
+    const score = broad * BROAD_CAP;
+    const text = sharedFam.length
+      ? `Only broad labels to go on: both ${sharedFam.join(", ")}. No specific style data${!a.styles.length && !b.styles.length ? " for either song" : " for one song"}, so this stays low-confidence.`
+      : "Different broad genres, and no specific style data to say more.";
+    return [Math.round(score * 100), { text, confidence: "metadata", basis }];
+  }
+  const spec = (directed(a.styles, b.styles) + directed(b.styles, a.styles)) / 2;
+  const score = 0.2 * broad + 0.8 * spec;
+  const shared = a.styles.filter((s) => b.styles.some((y) => y.key === s.key)).map((s) => s.key);
+  const artistOnly = [...a.styles, ...b.styles].every((s) => s.source === "artist");
+  let text: string;
+  if (shared.length) text = `Both tagged ${shared.slice(0, 3).join(", ")}.`;
+  else if (spec >= 0.5) text = `Related styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
+  else text = `${sharedFam.length ? `Both broadly ${sharedFam[0]}, but ` : ""}different styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
+  if (artistOnly) text += " Based on artist-level tags, not this exact song.";
+  return [Math.round(score * 100), { text, confidence: "metadata", basis }];
+}
