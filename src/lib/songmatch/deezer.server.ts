@@ -169,7 +169,7 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
 export async function candidates(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
   const [related, own, themed] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
-    cached(`/artist/${ref.artistId}/top?limit=6`),
+    cached(`/artist/${ref.artistId}/top?limit=15`),
     themePlaylistTracks(ref, extraGenres),
   ]);
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
@@ -182,11 +182,11 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
     seen.add(t.id); seen.add(key);
     list.push(t);
   };
-  ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
+  ((own?.["data"] ?? []) as J[]).slice(0, 12).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
   themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 80), 6, (t) => enrich(t));
+  return pool(list.slice(0, 88), 6, (t) => enrich(t));
 }
 
 export async function genreList(): Promise<string[]> {
