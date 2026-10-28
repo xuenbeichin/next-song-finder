@@ -1,15 +1,17 @@
-export const DIMENSIONS = ["listeners", "genre", "composition"] as const;
+export const DIMENSIONS = ["listeners", "genre", "theme", "composition"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
 export const DIMENSION_LABELS: Record<Dimension, string> = {
   listeners: "Listener overlap",
   genre: "Genre",
+  theme: "Theme & mood",
   composition: "Sound profile",
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
   listeners: "How closely fans of the original also listen to this artist.",
   genre: "Shared genre labels on the album.",
+  theme: "Themes and mood read from the song's lyrics.",
   composition: "Tempo, loudness and length as reported by the catalog.",
 };
 
@@ -38,6 +40,11 @@ export interface StreamingLinks {
   appleMusic?: string;
 }
 
+export type LyricInfo =
+  | { status: "found"; themes: string[]; valence: number; cues: Record<string, string[]> }
+  | { status: "instrumental" }
+  | { status: "missing" };
+
 export interface Track {
   id: string;
   title: string;
@@ -57,6 +64,8 @@ export interface Track {
   gain?: number | undefined;
   durationSec?: number | undefined;
   links: StreamingLinks;
+  isrc?: string | undefined;
+  lyrics?: LyricInfo | undefined;
   /** Position in the reference artist's related-artist list (0 = closest); -1 = same artist. */
   relatedRank?: number | undefined;
 }
@@ -71,7 +80,7 @@ export interface Recommendation {
 }
 
 export type ArtistMode = "any" | "exclude-ref" | "choose";
-export type SortKey = "best" | "listeners" | "genre" | "composition" | "underground" | "popular" | "newest" | "oldest";
+export type SortKey = "best" | "listeners" | "genre" | "theme" | "composition" | "underground" | "popular" | "newest" | "oldest";
 
 export interface Filters {
   artistMode: ArtistMode;
