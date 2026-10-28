@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
 import { ConfidenceBadge, ConfidenceLegend } from "@/components/songmatch/ConfidenceBadge";
 import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Instruments, ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
@@ -246,6 +247,7 @@ function Discover() {
     [candidates, onlineGenres, filters.genres],
   );
 
+  const isMobile = useIsMobile();
   const refArtist = reference?.artist ?? "this artist";
   const chips = activeChips(filters, refArtist, setFilters);
   const resetAll = () => setFilters(DEFAULT_FILTERS);
@@ -330,36 +332,34 @@ function Discover() {
           </div>
         </section>
 
-        <div className="grid gap-8 lg:grid-cols-[320px_1fr]">
-          <aside className="hidden lg:block">
-            <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-border bg-card p-5">{panel}</div>
-          </aside>
-
+        <div>
           <section aria-label="Similar songs">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto text-xl font-bold">
                 Similar songs {candidates && <span className="text-muted-foreground">({results.length})</span>}
               </h2>
-              <Sheet>
-                <SheetTrigger asChild>
-                  <button type="button" className="inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-2 text-sm font-medium lg:hidden">
-                    <SlidersHorizontal className="h-4 w-4" /> Filters{chips.length > 0 && ` (${chips.length})`}
-                  </button>
-                </SheetTrigger>
-                <SheetContent side="left" className="w-[88vw] max-w-sm overflow-y-auto border-border bg-card">
-                  <SheetTitle className="sr-only">Filters and priorities</SheetTitle>
-                  <div className="pt-4">{panel}</div>
-                </SheetContent>
-              </Sheet>
               <label className="sr-only" htmlFor="sort">Sort by</label>
               <select
                 id="sort"
                 value={filters.sort}
                 onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as SortKey }))}
-                className="rounded-full border border-border bg-card px-3.5 py-2 text-sm"
+                className="min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-sm"
               >
                 {SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
               </select>
+              <Sheet>
+                <SheetTrigger asChild>
+                  <button type="button" aria-label="Open filters and priorities" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:border-primary hover:text-primary">
+                    <SlidersHorizontal className="h-4 w-4" /> Filters
+                    {chips.length > 0 && <span className="rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{chips.length}</span>}
+                  </button>
+                </SheetTrigger>
+                <SheetContent side={isMobile ? "bottom" : "right"} className={`overflow-y-auto border-border bg-card ${isMobile ? "max-h-[88dvh] rounded-t-3xl pb-[max(1.5rem,env(safe-area-inset-bottom))]" : "w-full sm:max-w-md"}`}>
+                  <SheetTitle className="sr-only">Filters and priorities</SheetTitle>
+                  {isMobile && <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-muted" aria-hidden />}
+                  <div className="pt-4">{panel}</div>
+                </SheetContent>
+              </Sheet>
             </div>
 
             <p className="mb-3 text-xs text-muted-foreground">
