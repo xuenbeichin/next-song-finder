@@ -70,17 +70,23 @@ function Discover() {
     return () => { live = false; };
   }, [ref, attempt]);
 
+  // Picking a genre also pulls in more same-theme songs from that genre.
+  const extraGenres = filters.genres.filter((g) => !reference?.genres.includes(g)).slice(0, 3).sort();
+  const extraKey = extraGenres.join("|");
   useEffect(() => {
     if (!reference) return;
     let live = true;
     setCandidates(null);
     setError(false);
-    dataSource.getCandidates(reference).then(
+    dataSource.getCandidates(reference, extraGenres).then(
       (c) => live && setCandidates(c),
       () => live && setError(true),
     );
     return () => { live = false; };
-  }, [reference?.id, attempt]);
+  }, [reference?.id, attempt, extraKey]);
+
+  const [onlineGenres, setOnlineGenres] = useState<string[]>([]);
+  useEffect(() => { dataSource.genres().then(setOnlineGenres, () => {}); }, []);
 
   const select = (t: Track) => {
     setNotFound(null);
@@ -99,7 +105,10 @@ function Discover() {
   );
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
-  const genres = useMemo(() => Array.from(new Set((candidates ?? []).flatMap((t) => t.genres))).sort(), [candidates]);
+  const genres = useMemo(
+    () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),
+    [candidates, onlineGenres, filters.genres],
+  );
 
   const refArtist = reference?.artist ?? "this artist";
   const chips = activeChips(filters, refArtist, setFilters);
