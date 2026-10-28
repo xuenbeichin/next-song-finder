@@ -69,6 +69,12 @@ export const mockDataSource: MusicDataSource = {
     return pool[Math.floor(Math.random() * pool.length)] ?? CATALOG[0]!;
   },
   async resolvePreview(track) {
+    // Real 30s preview from Apple's public catalog when the song is found there.
+    if (!track.fictional) {
+      const { getItunes } = await import("./itunes");
+      const m = await getItunes(track);
+      if (m?.previewUrl) return { url: m.previewUrl, demo: false, verified: false };
+    }
     const p = track.preview;
     if (!p) return null;
     if (p.kind === "url") return { url: p.url, demo: false, verified: p.verified };

@@ -142,7 +142,7 @@ function Discover() {
           {dataSource.isSample && (
             <p className="mt-4 flex items-start gap-2 rounded-xl bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span><strong className="text-foreground">Sample data.</strong> Recommendations come from a small demo catalog with hand-written descriptors. No audio or lyrics were analysed, previews are synthesized demo tones, and listening links open searches. Nothing here is verified.</span>
+              <span><strong className="text-foreground">Sample matching.</strong> Album covers and 30-second previews come from Apple's public music catalog when a song is found there. Recommendations still come from a small demo catalog with hand-written descriptors — no audio or lyrics were analysed. Made-up sample artists use demo tones. Nothing here is verified.</span>
             </p>
           )}
           {dataSource.isSample && (
