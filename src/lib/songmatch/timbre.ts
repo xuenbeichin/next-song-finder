@@ -1,0 +1,82 @@
+/**
+ * Pure, conservative acoustic-profile estimate from a short audio clip.
+ * Only reports broad sound families it can tell apart from spectrum energy;
+ * never names a specific instrument it can't distinguish. Informational only —
+ * NOT used in any similarity score.
+ */
+export type TimbreInfo =
+  | { status: "found"; detected: { name: string; strength: number }[] }
+  | { status: "unclear" }
+  | { status: "unavailable" };
+
+function fft(re: Float64Array, im: Float64Array) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j]!, re[i]!]; [im[i], im[j]] = [im[j]!, im[i]!]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = (-2 * Math.PI) / len, wr = Math.cos(a), wi = Math.sin(a);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const u = i + k, v = u + len / 2;
+        const tr = re[v]! * cr - im[v]! * ci, ti = re[v]! * ci + im[v]! * cr;
+        re[v] = re[u]! - tr; im[v] = im[u]! - ti; re[u] = re[u]! + tr; im[u] = im[u]! + ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+const BANDS = { sub: [30, 120], low: [120, 300], mid: [300, 2000], presence: [2000, 5000], air: [5000, 10000] } as const;
+type Band = keyof typeof BANDS;
+
+export function analyseTimbre(samples: Float32Array, sr: number, size = 2048, hop = 1024): TimbreInfo {
+  const frames: Record<Band, number>[] = [];
+  const flat: number[] = [];
+  const re = new Float64Array(size), im = new Float64Array(size);
+  let prevMag: Float64Array | null = null;
+  const flux: number[] = [];
+  for (let s = 0; s + size <= samples.length; s += hop) {
+    for (let i = 0; i < size; i++) { re[i] = samples[s + i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size)); im[i] = 0; }
+    fft(re, im);
+    const mag = new Float64Array(size / 2);
+    const e: Record<Band, number> = { sub: 0, low: 0, mid: 0, presence: 0, air: 0 };
+    let logSum = 0, linSum = 0, cnt = 0;
+    for (let k = 1; k < size / 2; k++) {
+      const m = Math.hypot(re[k]!, im[k]!); mag[k] = m;
+      const f = (k * sr) / size;
+      for (const b of Object.keys(BANDS) as Band[]) if (f >= BANDS[b][0] && f < BANDS[b][1]) e[b] += m * m;
+      if (f > 200 && f < 5000) { logSum += Math.log(m + 1e-9); linSum += m; cnt++; }
+    }
+    // high-band spectral flux = percussive onsets
+    if (prevMag) { let fl = 0; for (let k = Math.floor((2000 * size) / sr); k < size / 2; k++) fl += Math.max(0, mag[k]! - prevMag[k]!); flux.push(fl); }
+    prevMag = mag;
+    frames.push(e);
+    flat.push(cnt ? Math.exp(logSum / cnt) / (linSum / cnt + 1e-9) : 1);
+  }
+  if (frames.length < 20) return { status: "unclear" };
+  const total = frames.reduce((a, e) => a + e.sub + e.low + e.mid + e.presence + e.air, 0);
+  if (total < 1e-3) return { status: "unclear" };
+  const share = (b: Band) => frames.reduce((a, e) => a + e[b], 0) / total;
+  const mean = flux.reduce((a, b) => a + b, 0) / flux.length;
+  const sd = Math.sqrt(flux.reduce((a, b) => a + (b - mean) ** 2, 0) / flux.length);
+  const peaks = flux.filter((f) => f > mean + 1.5 * sd).length / (flux.length * hop / sr); // onsets per second
+  const tonal = 1 - flat.reduce((a, b) => a + b, 0) / flat.length; // 0 noisy … 1 pitched
+
+  const detected: { name: string; strength: number }[] = [];
+  const clamp = (x: number) => Math.max(0, Math.min(1, x));
+  const perc = clamp((peaks - 0.8) / 2.5);
+  if (perc > 0.3) detected.push({ name: "Drums / percussion", strength: perc });
+  const bass = clamp((share("sub") + share("low") * 0.5 - 0.15) / 0.35);
+  if (bass > 0.3) detected.push({ name: "Bass (low-end instrument)", strength: bass });
+  const harm = clamp((tonal - 0.55) / 0.35) * clamp(share("mid") / 0.3);
+  if (harm > 0.3) detected.push({ name: "Sustained harmonic instruments (keys, guitar or strings)", strength: harm });
+  const bright = clamp((share("presence") + share("air") - 0.08) / 0.2);
+  if (bright > 0.4) detected.push({ name: "Bright high-frequency layer (cymbals, distorted guitar or synth)", strength: bright });
+  if (!detected.length) return { status: "unclear" };
+  return { status: "found", detected: detected.sort((a, b) => b.strength - a.strength).map((d) => ({ ...d, strength: Math.round(d.strength * 100) / 100 })) };
+}
