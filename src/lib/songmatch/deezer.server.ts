@@ -193,3 +193,17 @@ export async function genreList(): Promise<string[]> {
   const r = await cached(`/genre`);
   return ((r?.["data"] ?? []) as J[]).filter((g) => Number(g["id"]) !== 0).map((g) => String(g["name"]));
 }
+
+/** A song by an artist that fans of the seed artist also play (for "Surprise me"). */
+export async function inspiredBy(artistIds: string[], exclude: string[]): Promise<Track | null> {
+  const seed = artistIds[Math.floor(Math.random() * artistIds.length)];
+  if (!seed) return null;
+  const related = ((await cached(`/artist/${enc(seed)}/related?limit=15`))?.["data"] ?? []) as J[];
+  const skip = new Set(exclude);
+  for (const a of [...related].sort(() => Math.random() - 0.5).slice(0, 3)) {
+    const top = (((await cached(`/artist/${a["id"]}/top?limit=10`))?.["data"] ?? []) as J[]).map(toTrack).filter((t) => !skip.has(t.id));
+    const pick = top[Math.floor(Math.random() * top.length)];
+    if (pick) return pick;
+  }
+  return null;
+}
