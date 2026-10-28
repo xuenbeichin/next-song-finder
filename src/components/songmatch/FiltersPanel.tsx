@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { ALL_ARTISTS, ALL_GENRES, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
 import { DEFAULT_WEIGHTS } from "@/lib/songmatch/store";
 import { popularityTier } from "@/lib/songmatch/similarity";
-import { DIMENSIONS, DIMENSION_LABELS, type Filters, type Weights } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_HINTS, DIMENSION_LABELS, type Filters, type Weights } from "@/lib/songmatch/types";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -70,7 +70,8 @@ export function FiltersPanel({ filters: f, setFilters, weights, setWeights, refe
                 <span className={cn(weights[d] === 0 && "text-muted-foreground line-through")}>{DIMENSION_LABELS[d]}</span>
                 <span className="tabular-nums text-muted-foreground">{weights[d] === 0 ? "Off" : weights[d]}</span>
               </div>
-              <Slider aria-label={`${DIMENSION_LABELS[d]} priority`} value={[weights[d]]} max={100} step={5} onValueChange={([v]) => setWeights((w) => ({ ...w, [d]: v }))} />
+              <p id={`hint-${d}`} className="mb-1.5 text-[11px] leading-snug text-muted-foreground">{DIMENSION_HINTS[d]}</p>
+              <Slider aria-describedby={`hint-${d}`} aria-label={`${DIMENSION_LABELS[d]} priority`} value={[weights[d]]} max={100} step={5} onValueChange={([v]) => setWeights((w) => ({ ...w, [d]: v }))} />
             </div>
           ))}
           <button type="button" onClick={() => setWeights(DEFAULT_WEIGHTS)} className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">

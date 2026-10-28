@@ -80,8 +80,8 @@ export interface Track {
   instrDesc: string;
   moodDesc: string;
   soundDesc: string;
-  preview?: PreviewSource;
-  links?: StreamingLinks;
+  preview?: PreviewSource | undefined;
+  links?: StreamingLinks | undefined;
   /** true for invented sample artists */
   fictional?: boolean;
 }
