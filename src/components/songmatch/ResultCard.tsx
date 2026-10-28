@@ -8,7 +8,6 @@ import { useSaved } from "@/lib/songmatch/store";
 import { ArtPreviewButton } from "./ArtPreviewButton";
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { cn } from "@/lib/utils";
-import type { TimbreInfo } from "@/lib/songmatch/timbre";
 
 export function ScoreBar({ label, value }: { label: string; value: number }) {
   return (
@@ -154,60 +153,24 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
 
 type Credits = { instruments: string[]; recordingId: string | null } | null;
 
-/**
- * Instrumentation, two strictly separate tiers:
- * 1. Verified credits from MusicBrainz.
- * 2. Only if no credits: an in-browser scan of the 30s preview, labeled as an estimate.
- * Informational only — never used in any score.
- */
+/** Instrument credits from sourced catalog data. Informational only — never used in any score. */
 export function Instruments({ track, compact }: { track: Track; compact?: boolean }) {
   const [credits, setCredits] = useState<Credits | undefined>(undefined);
-  const [scan, setScan] = useState<TimbreInfo | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    setCredits(undefined); setScan(undefined);
+    setCredits(undefined);
     dataSource.getInstruments(track).then((r) => live && setCredits(r), () => live && setCredits(null));
     return () => { live = false; };
   }, [track.id]);
-  const uncataloged = credits === null || (credits !== undefined && credits.instruments.length === 0);
-  useEffect(() => {
-    if (!uncataloged || !track.previewUrl) return;
-    let live = true;
-    import("@/lib/songmatch/timbre-analyzer").then(({ scanTimbre }) => scanTimbre(track.id, track.previewUrl)).then(
-      (r) => live && setScan(r), () => live && setScan({ status: "unavailable" }),
-    );
-    return () => { live = false; };
-  }, [uncataloged, track.id, track.previewUrl]);
 
-  const wrap = cn("space-y-2 text-xs", !compact && "border-t border-border pt-3");
-  if (credits === undefined) return <div className={wrap}><span className="text-muted-foreground">Looking up instrument credits…</span></div>;
-
-  if (!uncataloged) {
-    return (
-      <div className={wrap}>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Instruments:</span>
-          <span>{credits!.instruments.join(", ")}</span>
-        </div>
-      </div>
-    );
-  }
+  if (!credits || credits.instruments.length === 0) return null;
 
   return (
-    <div className={wrap}>
-      {!track.previewUrl ? (
-        <p className="text-muted-foreground">Instrumentation unavailable.</p>
-      ) : (
-        <div className="rounded-md border border-dashed border-border p-2">
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <span className="font-medium">Estimated Acoustic Profile (In-Browser AI Scan)</span>
-            <ConfidenceBadge level="estimated" basis="Estimated from the song preview. It names broad sound families, not specific instruments, and can be wrong." />
-          </div>
-          {scan === undefined ? <span className="text-muted-foreground">Scanning the preview…</span>
-            : scan.status === "found" ? <span>{scan.detected.map((d) => d.name).join(" · ")}</span>
-            : <span className="text-muted-foreground">Instrumentation unavailable — the preview couldn't be read clearly.</span>}
-        </div>
-      )}
+    <div className={cn("space-y-2 text-xs", !compact && "border-t border-border pt-3")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Instruments:</span>
+        <span>{credits.instruments.join(", ")}</span>
+      </div>
     </div>
   );
 }
