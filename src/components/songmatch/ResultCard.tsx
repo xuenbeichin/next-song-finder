@@ -1,5 +1,7 @@
 import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, Users } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { dataSource } from "@/lib/songmatch/data-source";
 import { DIMENSIONS, DIMENSION_LABELS, type Recommendation, type StreamingLinks, type Track } from "@/lib/songmatch/types";
 import { popularityTier } from "@/lib/songmatch/similarity";
 import { useSaved } from "@/lib/songmatch/store";
@@ -134,11 +136,33 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
               </div>
             </div>
           ))}
+          <Instruments track={t} />
           <div className="border-t border-border pt-3">
             <ListenLinks links={t.links} />
           </div>
         </div>
       )}
     </li>
+  );
+}
+
+/** Instrument credits, loaded when a card or the reference is shown. */
+export function Instruments({ track, compact }: { track: Track; compact?: boolean }) {
+  const [state, setState] = useState<string[] | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setState(undefined);
+    dataSource.getInstruments(track).then((r) => live && setState(r), () => live && setState(null));
+    return () => { live = false; };
+  }, [track.id]);
+  const body =
+    state === undefined ? <span className="text-muted-foreground">Looking up instrument credits…</span>
+    : !state || state.length === 0 ? <span className="text-muted-foreground">No instrument credits listed for this recording.</span>
+    : <span>{state.join(", ")}</span>;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 text-xs", !compact && "border-t border-border pt-3")}>
+      <span className="font-medium">Instruments:</span> {body}
+      <ConfidenceBadge level="metadata" basis="Performer credits from MusicBrainz, an open music encyclopedia. Coverage varies; missing credits don't mean an instrument isn't there." />
+    </div>
   );
 }

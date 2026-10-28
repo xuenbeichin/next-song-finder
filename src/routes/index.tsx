@@ -6,12 +6,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
 import { ConfidenceBadge, ConfidenceLegend } from "@/components/songmatch/ConfidenceBadge";
 import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
-import { ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
+import { Instruments, ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
 import { DEFAULT_FILTERS, useFilters, useWeights } from "@/lib/songmatch/store";
+import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
-      { name: "description", content: BRAND.tagline + " Ranked matches by listener overlap, genre and sound." },
+      { name: "description", content: BRAND.tagline + " Ranked matches by listener overlap, genre, lyrical theme and sound." },
       { property: "og:title", content: `${BRAND.name} — Find songs like the ones you love` },
       { property: "og:description", content: BRAND.tagline },
       { property: "og:type", content: "website" },
@@ -29,10 +30,13 @@ export const Route = createFileRoute("/")({
   component: Discover,
 });
 
+const PAGE = 10;
+
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
   { v: "listeners", label: "Best listener overlap" },
   { v: "genre", label: "Best genre match" },
+  { v: "theme", label: "Closest theme & mood" },
   { v: "composition", label: "Closest sound profile" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
@@ -52,6 +56,7 @@ function Discover() {
   const [notFound, setNotFound] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
 
   // Load the reference song: from the address, else today's #1 on the chart.
   useEffect(() => {
@@ -92,6 +97,7 @@ function Discover() {
     () => (candidates && reference ? applyFilters(recommend(reference, candidates, weights), filters, reference) : []),
     [candidates, reference, weights, filters],
   );
+  useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
   const genres = useMemo(() => Array.from(new Set((candidates ?? []).flatMap((t) => t.genres))).sort(), [candidates]);
 
@@ -157,13 +163,19 @@ function Discover() {
                 ) : null}
                 <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
               </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {reference.lyrics?.status === "found"
+                  ? <>Lyrics: {reference.lyrics.themes.length ? reference.lyrics.themes.join(", ").toLowerCase() : "no clear theme"} · {moodLabel(reference.lyrics.valence)} mood</>
+                  : reference.lyrics?.status === "instrumental" ? "Instrumental — no lyrics" : "Lyrics not found in the open lyrics database, so theme matching is off for this song."}
+              </p>
+              <div className="mt-1"><Instruments track={reference} compact /></div>
             </div>
             <SaveButton track={reference} />
           </div>
           <details className="mt-4 rounded-xl px-3 text-xs">
             <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">Where does this come from?</summary>
             <div className="space-y-2 py-2">
-              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Matches are worked out from that information; lyrics and audio aren't analysed.</p>
+              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Themes and mood come from lyrics in LRCLIB (an open lyrics database), read by matching theme words — not by listening. Instrument credits come from MusicBrainz. Audio itself isn't analysed.</p>
               <ConfidenceLegend />
             </div>
           </details>
@@ -236,8 +248,18 @@ function Discover() {
               </Empty>
             ) : (
               <ol className="space-y-3" aria-live="polite">
-                {results.map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === r.track.id} onToggle={() => setOpenId((o) => (o === r.track.id ? null : r.track.id))} />)}
+                {results.slice(0, shown).map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === r.track.id} onToggle={() => setOpenId((o) => (o === r.track.id ? null : r.track.id))} />)}
               </ol>
+            )}
+            {candidates && results.length > 0 && (
+              <div className="mt-5 flex flex-col items-center gap-2">
+                <p className="text-xs text-muted-foreground" aria-live="polite">Showing {Math.min(shown, results.length)} of {results.length} songs</p>
+                {shown < results.length ? (
+                  <button type="button" onClick={() => setShown((n) => n + PAGE)} className="rounded-full border border-primary/50 px-5 py-2 text-sm font-semibold text-primary hover:bg-primary/10">
+                    Load {Math.min(PAGE, results.length - shown)} more
+                  </button>
+                ) : results.length > PAGE ? <p className="text-xs text-muted-foreground">That's every relevant match we found.</p> : null}
+              </div>
             )}
           </section>
         </div>

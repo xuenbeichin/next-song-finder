@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
+import { instruments } from "./open-data.server";
 import type { Track } from "./types";
 
 const idSchema = z.object({ id: z.string().regex(/^\d{1,15}$/) });
@@ -24,3 +25,7 @@ export const getChart = createServerFn({ method: "GET" }).handler(async (): Prom
 export const getSimilarCandidates = createServerFn({ method: "POST" })
   .inputValidator((d) => trackSchema.parse(d) as unknown as Track)
   .handler(async ({ data }): Promise<Track[]> => dz.candidates(data));
+
+export const getInstruments = createServerFn({ method: "GET" })
+  .inputValidator((d) => z.object({ isrc: z.string().regex(/^[A-Z0-9]{12}$/i) }).parse(d))
+  .handler(async ({ data }): Promise<string[] | null> => instruments(data.isrc));

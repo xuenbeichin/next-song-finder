@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { YEAR_BOUNDS, type Filters, type Track, type Weights } from "./types";
 
 export const DEFAULT_WEIGHTS: Weights = {
-  listeners: 60, genre: 40, composition: 40,
+  listeners: 60, genre: 40, theme: 40, composition: 40,
 };
 export const DEFAULT_FILTERS: Filters = {
   artistMode: "any",
@@ -46,7 +46,7 @@ function createStore<T>(key: string, initial: T) {
 
 const savedStore = createStore<Track[]>("songmatch:saved:v2", []);
 const filtersStore = createStore<Filters>("songmatch:filters:v3", DEFAULT_FILTERS);
-const weightsStore = createStore<Weights>("songmatch:weights:v3", DEFAULT_WEIGHTS);
+const weightsStore = createStore<Weights>("songmatch:weights:v4", DEFAULT_WEIGHTS);
 
 function useStore<T>(s: ReturnType<typeof createStore<T>>) {
   const v = useSyncExternalStore(s.subscribe, s.get, () => s.initial);

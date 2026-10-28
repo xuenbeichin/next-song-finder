@@ -1,4 +1,5 @@
 import type { Track } from "./types";
+import { lyricInfo } from "./open-data.server";
 
 const API = "https://api.deezer.com";
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -71,6 +72,7 @@ export function toTrack(t: J): Track {
     bpm: t["bpm"] ? Number(t["bpm"]) : undefined,
     gain: typeof t["gain"] === "number" ? t["gain"] : undefined,
     year: t["release_date"] ? Number(String(t["release_date"]).slice(0, 4)) || undefined : undefined,
+    isrc: t["isrc"] || undefined,
     links: {
       deezer: t["link"] || undefined,
       spotify: `https://open.spotify.com/search/${enc(q)}`,
@@ -89,7 +91,8 @@ export async function enrich(t: Track): Promise<Track> {
   const base = full ? { ...toTrack(full), relatedRank: t.relatedRank } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);
-  return { ...base, genres, year, popularity: t.popularity || base.popularity };
+  const lyrics = await lyricInfo(base.title, base.artist, base.durationSec);
+  return { ...base, genres, year, lyrics, popularity: t.popularity || base.popularity };
 }
 
 export async function search(q: string): Promise<Track[]> {
@@ -110,11 +113,11 @@ export async function chart(): Promise<Track[]> {
 /** Candidate songs from the reference artist and the artists their listeners also play. */
 export async function candidates(ref: Track): Promise<Track[]> {
   const [related, own] = await Promise.all([
-    cached(`/artist/${ref.artistId}/related?limit=12`),
-    cached(`/artist/${ref.artistId}/top?limit=5`),
+    cached(`/artist/${ref.artistId}/related?limit=20`),
+    cached(`/artist/${ref.artistId}/top?limit=6`),
   ]);
-  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
-  const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
+  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 20);
+  const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=3`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
   const list: Track[] = [];
   const add = (t: Track) => {
@@ -123,7 +126,7 @@ export async function candidates(ref: Track): Promise<Track[]> {
     seen.add(t.id); seen.add(key);
     list.push(t);
   };
-  ((own?.["data"] ?? []) as J[]).slice(0, 3).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
+  ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
-  return pool(list, 5, enrich);
+  return pool(list.slice(0, 50), 6, enrich);
 }
