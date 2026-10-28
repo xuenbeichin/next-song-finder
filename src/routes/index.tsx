@@ -191,7 +191,7 @@ function Discover() {
   // Same-artist songs get their own row; scored with the same math as everything else (no artist boost).
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFromArtist = useMemo(
-    () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights) : []),
+    () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
     [candidates, reference, chordMap, weights],
   );
   const genres = useMemo(
