@@ -201,7 +201,7 @@ export function Instruments({ track, compact }: { track: Track; compact?: boolea
         <div className="rounded-md border border-dashed border-border p-2">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <span className="font-medium">Estimated Acoustic Profile (In-Browser AI Scan)</span>
-            <ConfidenceBadge level="estimated" basis="Worked out in your browser from the 30-second preview's sound spectrum. It names broad sound families, not specific credited instruments, and can be wrong. The audio never leaves your device, and this does not affect any match score." />
+            <ConfidenceBadge level="estimated" basis="Estimated from the song preview. It names broad sound families, not specific instruments, and can be wrong." />
           </div>
           {scan === undefined ? <span className="text-muted-foreground">Scanning the preview…</span>
             : scan.status === "found" ? <span>{scan.detected.map((d) => d.name).join(" · ")}</span>
