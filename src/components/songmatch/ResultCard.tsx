@@ -110,6 +110,11 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
             </div>
           </div>
           <p className="mt-2 text-sm text-foreground/85">{rec.explanation}</p>
+          {rec.listenWhen && (
+            <p className="mt-1 text-sm italic text-primary/90">
+              {rec.listenWhen} <span className="not-italic text-[11px] text-muted-foreground">· inferred from lyrics</span>
+            </p>
+          )}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {DIMENSIONS.map((d) => (
               <span key={d} className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">
@@ -126,7 +131,7 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
       </div>
       {open && (
         <div id={panelId} className="fade-up mt-3 space-y-3 rounded-xl bg-background/50 p-3 sm:ml-[6.5rem]">
-          <p className="text-xs text-muted-foreground">Each category measures a different kind of similarity — a song can share fans but differ in genre or sound.</p>
+          <p className="text-xs text-muted-foreground">Each category measures a different kind of similarity — a song can share a theme but differ in genre or composition. {rec.foundVia}</p>
           {DIMENSIONS.map((d) => (
             <div key={d} className="space-y-1">
               <ScoreBar label={DIMENSION_LABELS[d]} value={rec.scores[d]} />
