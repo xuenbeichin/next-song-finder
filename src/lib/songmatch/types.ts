@@ -10,9 +10,9 @@ export const DIMENSION_LABELS: Record<Dimension, string> = {
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
-  genre: "Broad catalog genre plus community style tags; a shared broad label alone never makes a full match.",
-  theme: "What the song is about, and how it feels, read from its lyrics.",
-  composition: "Sound texture and instruments first, then a broad tempo groove and chords.",
+  genre: "Style & sound",
+  theme: "Meaning & mood",
+  composition: "Chords, tempo & instruments.",
 };
 
 export type Weights = Record<Dimension, number>;
