@@ -25,7 +25,19 @@ export const STYLES: Record<string, Family[]> = {
   "smooth jazz": ["jazz"], "bebop": ["jazz"], "jazz fusion": ["jazz"], "vocal jazz": ["jazz"], "blues rock": ["blues", "rock"],
   "reggaeton": ["latin"], "latin pop": ["latin", "pop"], "bossa nova": ["latin", "jazz"], "salsa": ["latin"], "dancehall": ["reggae"],
   "afrobeats": ["world"], "film score": ["soundtrack"], "orchestral": ["classical"],
+  "c-pop": ["pop", "world"], "mandopop": ["pop", "world"], "cantopop": ["pop", "world"], "k-rock": ["rock"], "k-hip hop": ["hip hop"],
+  "k-r&b": ["r&b"], "k-indie": ["pop", "rock"], "city pop": ["pop"], "anison": ["pop"], "t-pop": ["pop", "world"], "v-pop": ["pop", "world"],
+  "thai pop": ["pop", "world"], "opm": ["pop", "world"], "p-pop": ["pop", "world"], "bollywood": ["world", "soundtrack"], "c-rock": ["rock"],
 };
+
+/** Display names for styles shown to users. */
+const LABEL: Record<string, string> = {
+  "k-pop": "K-Pop", "j-pop": "J-Pop", "j-rock": "J-Rock", "c-pop": "C-Pop", "mandopop": "Mandopop", "cantopop": "Cantopop",
+  "k-rock": "K-Rock", "k-hip hop": "K-Hip Hop", "k-r&b": "K-R&B", "k-indie": "K-Indie", "city pop": "City Pop", "anison": "Anime",
+  "t-pop": "T-Pop", "v-pop": "V-Pop", "thai pop": "Thai Pop", "opm": "OPM", "p-pop": "P-Pop", "c-rock": "C-Rock", "edm": "EDM", "r&b": "R&B",
+  "contemporary r&b": "Contemporary R&B", "alternative r&b": "Alternative R&B",
+};
+export const styleLabel = (key: string) => LABEL[key] ?? key.replace(/(^|[\s-])(\w)/g, (_, a, b) => a + b.toUpperCase());
 
 /** Aliases from community tags / catalog names to taxonomy keys. */
 const ALIAS: Record<string, string> = {
@@ -33,7 +45,15 @@ const ALIAS: Record<string, string> = {
   "pop-soul": "pop soul", "pop/soul": "pop soul", "singer/songwriter": "singer-songwriter", "singer songwriter": "singer-songwriter", "alternative": "alternative rock",
   "hip-hop": "hip hop", "rap": "hip hop", "rap/hip hop": "hip hop", "electro": "electronic", "dance": "dance", "films/games": "soundtrack", "soundtracks": "soundtrack",
   "indie": "indie rock", "alternative pop": "indie pop", "neo-soul": "neo soul", "drum & bass": "drum and bass", "punk-rock": "punk rock",
+  "kpop": "k-pop", "k pop": "k-pop", "korean pop": "k-pop", "4th gen k-pop": "k-pop", "3rd gen k-pop": "k-pop", "2nd gen k-pop": "k-pop", "5th gen k-pop": "k-pop",
+  "jpop": "j-pop", "j pop": "j-pop", "japanese pop": "j-pop", "jrock": "j-rock", "japanese rock": "j-rock",
+  "cpop": "c-pop", "c pop": "c-pop", "chinese pop": "c-pop", "mandarin pop": "mandopop", "mando-pop": "mandopop", "canto-pop": "cantopop", "cantonese pop": "cantopop",
+  "chinese rock": "c-rock", "korean rock": "k-rock", "korean hip hop": "k-hip hop", "k-hiphop": "k-hip hop", "k-rap": "k-hip hop", "korean r&b": "k-r&b",
+  "korean indie": "k-indie", "anime": "anison", "anime song": "anison", "tpop": "t-pop", "vpop": "v-pop", "ppop": "p-pop", "filipino pop": "opm",
+  "asian music": "world", "asian": "world", "world music": "world",
 };
+/** Broad catalog umbrellas that a specific style should replace on display. */
+export const UMBRELLA = new Set(["asian music", "world", "pop", "international pop"]);
 
 /** Explicitly related styles (partial credit, symmetric). */
 const RELATED: [string, string][] = [
