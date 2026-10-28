@@ -12,6 +12,7 @@ import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
+import { displayGenres } from "@/lib/songmatch/genre-profile";
 import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useSaved, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { type ChordInfo } from "@/lib/songmatch/chords";
@@ -243,8 +244,8 @@ function Discover() {
     [candidates, reference, chordMap, timbreMap, weights],
   );
   const genres = useMemo(
-    () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),
-    [candidates, onlineGenres, filters.genres],
+    () => Array.from(new Set([...(candidates ?? []).flatMap((t) => displayGenres(withChords(t))), ...onlineGenres, ...filters.genres])).sort(),
+    [candidates, onlineGenres, filters.genres, styleMap],
   );
 
   const isMobile = useIsMobile();
@@ -315,7 +316,7 @@ function Discover() {
                 {reference.artist}{reference.album && ` · ${reference.album}`}{reference.year && ` · ${reference.year}`}
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
-                {reference.genres.map((g) => <span key={g} className="rounded-full bg-accent px-2.5 py-0.5">{g}</span>)}
+                {displayGenres(refWithChords ?? reference).map((g) => <span key={g} className="rounded-full bg-accent px-2.5 py-0.5">{g}</span>)}
                 {reference.bpm ? (
                   <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{Math.round(reference.bpm)} BPM</span>
                 ) : null}

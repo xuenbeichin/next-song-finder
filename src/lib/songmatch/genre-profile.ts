@@ -1,4 +1,4 @@
-import { classify, familiesOf, styleSimilarity, type Family } from "./genre-taxonomy";
+import { classify, familiesOf, styleLabel, styleSimilarity, UMBRELLA, type Family } from "./genre-taxonomy";
 import type { CategoryDetail, StyleTags, Track } from "./types";
 
 type Weighted = { key: string; w: number; source: "track" | "artist" };
@@ -102,4 +102,16 @@ export function genreSimilarity(ref: Track, t: Track): [number, CategoryDetail] 
   else text = `${sharedFam.length ? `Both broadly ${sharedFam[0]}, but ` : ""}different styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
   if (artistOnly) text += " Based on artist-level tags, not this exact song.";
   return [Math.round(score * 100), { text, confidence: "metadata", basis }];
+}
+
+/**
+ * Genres to show for a song: specific listener styles (e.g. K-Pop) replace broad
+ * catalog umbrellas like "Asian Music"; other catalog genres are kept.
+ */
+export function displayGenres(t: Track, max = 3): string[] {
+  const p = genreProfile(t);
+  const specific = [...p.styles].sort((x, y) => y.w - x.w).filter((s) => s.w >= 0.3).slice(0, 2).map((s) => styleLabel(s.key));
+  if (!specific.length) return t.genres;
+  const kept = t.genres.filter((g) => !UMBRELLA.has(g.toLowerCase()));
+  return Array.from(new Set([...specific, ...kept])).slice(0, max);
 }

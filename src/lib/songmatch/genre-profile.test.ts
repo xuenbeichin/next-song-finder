@@ -28,3 +28,14 @@ describe("genre similarity", () => {
     expect(s).toBeLessThanOrEqual(50);
   });
 });
+
+import { displayGenres } from "./genre-profile";
+describe("display genres", () => {
+  it("shows K-Pop instead of the broad Asian Music label", () => {
+    const t = mk({ genres: ["Asian Music"], style: { recording: [], artist: [{ name: "k-pop", count: 5 }, { name: "4th gen k-pop", count: 2 }] } });
+    expect(displayGenres(t)).toEqual(["K-Pop"]);
+  });
+  it("recognises cpop as C-Pop", () => {
+    expect(displayGenres(mk({ genres: ["Asian Music"], style: { recording: [{ name: "cpop", count: 3 }], artist: [] } }))).toEqual(["C-Pop"]);
+  });
+});
