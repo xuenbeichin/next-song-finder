@@ -1,4 +1,4 @@
-import { getCatalogTrack, getChart, getSimilarCandidates, searchCatalog } from "./catalog.functions";
+import { getCatalogTrack, getChart, getInstruments, getSimilarCandidates, searchCatalog } from "./catalog.functions";
 import type { Track } from "./types";
 
 export interface ResolvedPreview {
@@ -14,6 +14,8 @@ export interface MusicDataSource {
   /** Current top chart, used for the opening song and "Surprise me". */
   chart(): Promise<Track[]>;
   resolvePreview(track: Track): Promise<ResolvedPreview | null>;
+  /** Instrument credits from MusicBrainz; null when not credited there. */
+  getInstruments(track: Track): Promise<string[] | null>;
 }
 
 const trackCache = new Map<string, Track>();
@@ -34,6 +36,9 @@ export const dataSource: MusicDataSource = {
   chart() {
     chartP ??= getChart().then(remember).catch((e) => { chartP = null; throw e; });
     return chartP;
+  },
+  async getInstruments(track) {
+    return track.isrc ? getInstruments({ data: { isrc: track.isrc } }) : null;
   },
   async resolvePreview(track) {
     return track.previewUrl ? { url: track.previewUrl } : null;
