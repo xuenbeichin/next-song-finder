@@ -22,19 +22,19 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1
 export function foundVia(t: Track): string {
   const r = t.relatedRank;
   if (r === -1) return "Same artist.";
-  if (r !== undefined) return `By an artist fans of the original also play (#${r + 1} on Deezer's list).`;
+  if (r !== undefined) return "By an artist fans of the original also play.";
   if (t.playlist) return `Found in “${t.playlist}”.`;
   return "From the catalog.";
 }
 
 const genreOf = genreSimilarity;
 
-const LYRIC_BASIS = "Lyrics from LRCLIB, an open lyrics database, scanned for theme words and positive/negative language. Nothing was listened to; it's a word-based reading.";
+const LYRIC_BASIS = "The song's lyrics were scanned for theme words and positive/negative language. Nothing was listened to; it's a word-based reading.";
 
 function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
   const a = ref.lyrics, b = t.lyrics;
   if (a?.status === "instrumental" && b?.status === "instrumental") {
-    return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Marked instrumental in LRCLIB." }];
+    return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Marked instrumental in the lyrics data." }];
   }
   if (!a || !b) {
     return [0, { text: "Reading lyrics…", confidence: "metadata", basis: LYRIC_BASIS }];
@@ -109,7 +109,7 @@ function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
   return [pct(score), {
     text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Only loudness could be compared"}.`,
     confidence: "estimated",
-    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. Tempo and loudness come from Deezer. ${scanNote} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
+    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. ${scanNote} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
   }];
 }
 

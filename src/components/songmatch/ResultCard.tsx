@@ -111,9 +111,7 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
           </div>
           <p className="mt-2 text-sm text-foreground/85">{rec.explanation}</p>
           {rec.listenWhen && (
-            <p className="mt-1 text-sm italic text-primary/90">
-              {rec.listenWhen} <span className="not-italic text-[11px] text-muted-foreground">· {t.lyrics?.status === "found" && (t.lyrics.themes.length || t.lyrics.valence) ? (t.lyrics.basis === "ai" ? "AI reading of the lyrics" : "inferred from lyrics") : t.lyrics?.status === "instrumental" ? "instrumental" : "based on tempo"}</span>
-            </p>
+            <p className="mt-1 text-sm italic text-primary/90">{rec.listenWhen}</p>
           )}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {DIMENSIONS.map((d) => (

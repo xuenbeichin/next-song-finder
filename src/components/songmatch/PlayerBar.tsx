@@ -57,7 +57,7 @@ export function PlayerBar() {
                 <span className="w-8">{fmt(p.duration)}</span>
               </div>
               <span className="hidden text-[11px] text-muted-foreground md:inline">
-                {p.status === "stopped" ? "Stopped" : p.status === "loading" ? "Loading…" : `30s preview · ${p.track?.previewSource ?? "Deezer"}`}
+                {p.status === "stopped" ? "Stopped" : p.status === "loading" ? "Loading…" : "30s preview"}
               </span>
             </>
           ) : (

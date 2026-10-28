@@ -324,7 +324,7 @@ function Discover() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {reference.lyrics?.status === "found"
                   ? <>Lyrics: {reference.lyrics.themes.length ? reference.lyrics.themes.join(", ").toLowerCase() : "no clear theme"} · {moodLabel(reference.lyrics.valence)} mood</>
-                  : reference.lyrics?.status === "instrumental" ? "Instrumental — no lyrics" : "Lyrics not found in the open lyrics database, so theme matching is off for this song."}
+                  : reference.lyrics?.status === "instrumental" ? "Instrumental — no lyrics" : "Lyrics not found for this song, so theme matching is off."}
               </p>
               <div className="mt-1"><Instruments track={reference} compact /></div>
             </div>
