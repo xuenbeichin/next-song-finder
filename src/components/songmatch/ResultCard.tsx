@@ -124,7 +124,7 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
       </div>
       {open && (
         <div id={panelId} className="fade-up mt-3 space-y-3 rounded-xl bg-background/50 p-3 sm:ml-[6.5rem]">
-          <p className="text-xs text-muted-foreground">Each category measures a different kind of similarity — a song can share a theme but differ in genre or sound.</p>
+          <p className="text-xs text-muted-foreground">Each category measures a different kind of similarity — a song can share fans but differ in genre or sound.</p>
           {DIMENSIONS.map((d) => (
             <div key={d} className="space-y-1">
               <ScoreBar label={DIMENSION_LABELS[d]} value={rec.scores[d]} />

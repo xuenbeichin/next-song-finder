@@ -19,7 +19,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
-      { name: "description", content: BRAND.tagline + " Ranked matches by theme, genre and musical composition." },
+      { name: "description", content: BRAND.tagline + " Ranked matches by listener overlap, genre and sound." },
       { property: "og:title", content: `${BRAND.name} — Find songs like the ones you love` },
       { property: "og:description", content: BRAND.tagline },
       { property: "og:type", content: "website" },
