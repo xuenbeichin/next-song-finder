@@ -16,7 +16,7 @@ import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" ? { ref: s["ref"] } : {}),
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" || typeof s["ref"] === "number" ? { ref: String(s["ref"]) } : {}),
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
