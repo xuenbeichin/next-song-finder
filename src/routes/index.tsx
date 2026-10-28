@@ -178,7 +178,6 @@ function Discover() {
   const [order, setOrder] = useState<string[] | null>(null);
   const liveRef = useRef(live);
   liveRef.current = live;
-  const ids = live.map((r) => r.track.id).join(",");
   useEffect(() => { setOrder(liveRef.current.map((r) => r.track.id)); }, [reference?.id, loaded, weights, filters]);
   const results = useMemo(() => {
     if (!order) return live;
@@ -188,7 +187,6 @@ function Discover() {
   const reordered = !!order && results.some((r, i) => live[i]?.track.id !== r.track.id);
   const applyRanking = () => setOrder(live.map((r) => r.track.id));
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
-  void ids;
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),
