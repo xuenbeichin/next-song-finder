@@ -119,7 +119,7 @@ export function FiltersPanel({ filters: f, setFilters, weights, setWeights, refe
         </label>
       </Section>
 
-      <Section title="Genre">
+      <Section title="Genre" hint="Picking a genre also brings in more songs from it with a similar theme.">
         <div className="flex flex-wrap gap-1.5">
           {ALL_GENRES.length === 0 && <p className="text-xs text-muted-foreground">No genre labels for these songs.</p>}
           {ALL_GENRES.map((g) => (
