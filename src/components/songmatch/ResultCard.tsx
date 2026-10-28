@@ -8,6 +8,7 @@ import { useSaved } from "@/lib/songmatch/store";
 import { ArtPreviewButton } from "./ArtPreviewButton";
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { cn } from "@/lib/utils";
+import type { TimbreInfo } from "@/lib/songmatch/timbre";
 
 export function ScoreBar({ label, value }: { label: string; value: number }) {
   return (
@@ -151,23 +152,69 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
   );
 }
 
-/** Instrument credits, loaded when a card or the reference is shown. */
+type Credits = { instruments: string[]; recordingId: string | null } | null;
+
+/**
+ * Instrumentation, two strictly separate tiers:
+ * 1. Verified credits from MusicBrainz.
+ * 2. Only if no credits: an in-browser scan of the 30s preview, labeled as an estimate.
+ * Informational only — never used in any score.
+ */
 export function Instruments({ track, compact }: { track: Track; compact?: boolean }) {
-  const [state, setState] = useState<string[] | null | undefined>(undefined);
+  const [credits, setCredits] = useState<Credits | undefined>(undefined);
+  const [scan, setScan] = useState<TimbreInfo | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    setState(undefined);
-    dataSource.getInstruments(track).then((r) => live && setState(r), () => live && setState(null));
+    setCredits(undefined); setScan(undefined);
+    dataSource.getInstruments(track).then((r) => live && setCredits(r), () => live && setCredits(null));
     return () => { live = false; };
   }, [track.id]);
-  const body =
-    state === undefined ? <span className="text-muted-foreground">Looking up instrument credits…</span>
-    : !state || state.length === 0 ? <span className="text-muted-foreground">No instrument credits listed for this recording.</span>
-    : <span>{state.join(", ")}</span>;
+  const uncataloged = credits === null || (credits !== undefined && credits.instruments.length === 0);
+  useEffect(() => {
+    if (!uncataloged || !track.previewUrl) return;
+    let live = true;
+    import("@/lib/songmatch/timbre-analyzer").then(({ scanTimbre }) => scanTimbre(track.id, track.previewUrl)).then(
+      (r) => live && setScan(r), () => live && setScan({ status: "unavailable" }),
+    );
+    return () => { live = false; };
+  }, [uncataloged, track.id, track.previewUrl]);
+
+  const wrap = cn("space-y-2 text-xs", !compact && "border-t border-border pt-3");
+  if (credits === undefined) return <div className={wrap}><span className="text-muted-foreground">Looking up instrument credits…</span></div>;
+
+  if (!uncataloged) {
+    const link = credits!.recordingId ? `https://musicbrainz.org/recording/${credits!.recordingId}` : track.isrc ? `https://musicbrainz.org/isrc/${track.isrc}` : null;
+    return (
+      <div className={wrap}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Verified credits:</span>
+          <span>{credits!.instruments.join(", ")}</span>
+          <ConfidenceBadge level="verified" basis="Performer credits listed for this exact recording in MusicBrainz, an open, community-edited music encyclopedia. Coverage varies; an instrument missing here may still be on the song." />
+        </div>
+        {link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Source: MusicBrainz credits <ExternalLink className="h-3 w-3" /></a>}
+      </div>
+    );
+  }
+
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 text-xs", !compact && "border-t border-border pt-3")}>
-      <span className="font-medium">Instruments:</span> {body}
-      <ConfidenceBadge level="metadata" basis="Performer credits from MusicBrainz, an open music encyclopedia. Coverage varies; missing credits don't mean an instrument isn't there." />
+    <div className={wrap}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Verified credits:</span>
+        <span className="text-muted-foreground">Not cataloged — MusicBrainz has no instrument credits for this recording.</span>
+      </div>
+      {!track.previewUrl ? (
+        <p className="text-muted-foreground">Instrumentation unavailable.</p>
+      ) : (
+        <div className="rounded-md border border-dashed border-border p-2">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <span className="font-medium">Estimated Acoustic Profile (In-Browser AI Scan)</span>
+            <ConfidenceBadge level="estimated" basis="Worked out in your browser from the 30-second preview's sound spectrum. It names broad sound families, not specific credited instruments, and can be wrong. The audio never leaves your device, and this does not affect any match score." />
+          </div>
+          {scan === undefined ? <span className="text-muted-foreground">Scanning the preview…</span>
+            : scan.status === "found" ? <span>{scan.detected.map((d) => d.name).join(" · ")}</span>
+            : <span className="text-muted-foreground">Instrumentation unavailable — the preview couldn't be read clearly.</span>}
+        </div>
+      )}
     </div>
   );
 }
