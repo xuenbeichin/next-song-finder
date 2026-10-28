@@ -62,35 +62,61 @@ function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
   return [pct(score), { text: `${themeText} Mood: ${moodLabel(b.valence)} vs ${moodLabel(a.valence)}.`, confidence: "estimated", basis: LYRIC_BASIS }];
 }
 
+/** Broad tempo pockets: close grooves count as matches; half/double time counts as the same pocket. */
+export function grooveScore(a: number, b: number): number {
+  const d = Math.min(Math.abs(a - b), Math.abs(a - b * 2), Math.abs(a * 2 - b));
+  if (d <= 5) return 1;
+  if (d <= 15) return 0.85;
+  if (d <= 30) return 0.5;
+  return clamp01(0.5 - (d - 30) / 100);
+}
+
+const near = (a: number, b: number) => 1 - Math.abs(a - b);
+const level = (x: number) => (x >= 0.6 ? "strong" : x >= 0.3 ? "some" : "little");
+
+/**
+ * Musical composition, calibrated:
+ * texture & production 45%, instrumentation 35%, tempo pocket 20%.
+ * Chords add a small extra part; loudness is only a 5% tie-breaker.
+ * Missing parts are left out and the rest re-weighted — never counted as a mismatch.
+ */
 function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
-  const parts: { name: string; score: number; note: string }[] = [];
+  const parts: { name: string; w: number; score: number; note: string }[] = [];
+  const pa = ref.timbre?.profile, pb = t.timbre?.profile;
+  if (pa && pb) {
+    const texture = (near(pa.bright, pb.bright) + near(pa.tonal, pb.tonal) + near(pa.perc, pb.perc)) / 3;
+    parts.push({ name: "sound texture", w: 45, score: texture, note: `texture ${pct(texture)}%` });
+    // presence-weighted: instruments that are prominent in the original matter most
+    const keys = ["bass", "harmonic", "bright"] as const;
+    const wts = keys.map((k) => 0.3 + pa[k]);
+    const inst = keys.reduce((s, k, i) => s + wts[i]! * near(pa[k], pb[k]), 0) / wts.reduce((s, x) => s + x, 0);
+    parts.push({ name: "instruments", w: 35, score: inst, note: `instruments ${pct(inst)}% (${level(pb.bass)} bass, ${level(pb.harmonic)} keys/guitar/synth)` });
+  }
   if (ref.bpm && t.bpm) {
-    // treat half/double time as related
-    const d = Math.min(Math.abs(ref.bpm - t.bpm), Math.abs(ref.bpm - t.bpm * 2), Math.abs(ref.bpm * 2 - t.bpm));
-    parts.push({ name: "tempo", score: clamp01(1 - d / 40), note: `${Math.round(t.bpm)} vs ${Math.round(ref.bpm)} BPM` });
-  }
-  if (typeof ref.gain === "number" && typeof t.gain === "number") {
-    parts.push({ name: "loudness", score: clamp01(1 - Math.abs(ref.gain - t.gain) / 8), note: `loudness ${t.gain.toFixed(1)} vs ${ref.gain.toFixed(1)} dB` });
-  }
-  if (ref.durationSec && t.durationSec) {
-    parts.push({ name: "length", score: clamp01(1 - Math.abs(ref.durationSec - t.durationSec) / 180), note: `${fmt(t.durationSec)} vs ${fmt(ref.durationSec)}` });
+    const g = grooveScore(ref.bpm, t.bpm);
+    parts.push({ name: "tempo groove", w: 20, score: g, note: `${Math.round(t.bpm)} vs ${Math.round(ref.bpm)} BPM${g >= 0.85 ? " (same groove)" : ""}` });
   }
   const chord = chordSimilarity(ref.chords, t.chords);
   if (chord !== null && t.chords?.status === "found") {
-    // chords weigh double: they describe the music far better than length or loudness
     const loop = mainLoop(t.chords.numerals).join("–");
-    const p = { name: "chords", score: chord, note: `chords ${loop} in ${t.chords.key}${t.chords.pattern ? ` (${t.chords.pattern})` : ""}` };
-    parts.unshift(p, { ...p, note: "" });
+    parts.push({ name: "chords", w: 10, score: chord, note: `chords ${loop} in ${t.chords.key}${t.chords.pattern ? ` (${t.chords.pattern})` : ""}` });
+  }
+  if (typeof ref.gain === "number" && typeof t.gain === "number") {
+    parts.push({ name: "loudness", w: 5, score: clamp01(1 - Math.abs(ref.gain - t.gain) / 8), note: "" });
   }
   if (!parts.length) {
-    return [0, { text: "Composition details unknown for this song.", confidence: "metadata", basis: "The catalog has no tempo, loudness or length for it." }];
+    return [0, { text: "Composition details unknown for this song.", confidence: "metadata", basis: "No preview scan, tempo or loudness is available for it." }];
   }
-  const score = parts.reduce((s, p) => s + p.score, 0) / parts.length;
-  const hasTempo = parts.some((p) => p.name === "tempo");
+  const W = parts.reduce((s, p) => s + p.w, 0);
+  const score = parts.reduce((s, p) => s + p.w * p.score, 0) / W;
+  const scanned = !!(pa && pb);
+  const scanNote = scanned
+    ? "Sound texture and instruments are estimated by SongMatch from each 30-second preview (broad sound families, not exact instruments)."
+    : `Sound texture for ${!pa ? "the original" : "this song"} isn't scanned yet or couldn't be read, so it's left out (not counted as a mismatch).`;
   return [pct(score), {
-    text: `${parts.map((p) => p.note).filter(Boolean).join(" · ")}.`,
+    text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Only loudness could be compared"}.`,
     confidence: "estimated",
-    basis: `Compares ${list([...new Set(parts.map((p) => p.name))])}. Tempo, loudness and length are reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
+    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. Tempo and loudness come from Deezer. ${scanNote} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
   }];
 }
 
@@ -102,7 +128,6 @@ function chordGap(ref: Track, t: Track) {
   return `Chords for ${who} couldn't be estimated from its preview, so chords are left out of this score (not counted as a mismatch).`;
 }
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 export function categoryBreakdown(ref: Track, t: Track) {
   const [genre, gd] = genreOf(ref, t);

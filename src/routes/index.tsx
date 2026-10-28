@@ -14,6 +14,7 @@ import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similar
 import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
+import type { TimbreInfo } from "@/lib/songmatch/timbre";
 import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
@@ -150,7 +151,23 @@ function Discover() {
     });
     return () => { live = false; };
   }, [reference?.id, candidates?.length]);
-  const withChords = (t: Track): Track => (chordMap[t.id] ? { ...t, chords: chordMap[t.id] } : t);
+  // Scan sound texture from previews too; it feeds the Musical composition score.
+  const [timbreMap, setTimbreMap] = useState<Record<string, TimbreInfo>>({});
+  useEffect(() => {
+    if (!reference) return;
+    let live = true;
+    void import("@/lib/songmatch/timbre-analyzer").then(({ scanTimbre }) => {
+      [reference, ...(candidates ?? [])].forEach((t) => {
+        if (timbreMap[t.id]) return;
+        void scanTimbre(t.id, t.previewUrl).then((info) => live && setTimbreMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
+      });
+    });
+    return () => { live = false; };
+  }, [reference?.id, candidates?.length]);
+  const withChords = (t: Track): Track => {
+    const c = chordMap[t.id], tb = timbreMap[t.id];
+    return c || tb ? { ...t, ...(c ? { chords: c } : {}), ...(tb ? { timbre: tb } : {}) } : t;
+  };
   const refWithChords = reference ? withChords(reference) : null;
 
   useEffect(() => { if (reference) addHistory(reference); }, [reference?.id]);
@@ -171,7 +188,7 @@ function Discover() {
 
   const live = useMemo(
     () => (candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
-    [candidates, reference, chordMap, weights, filters],
+    [candidates, reference, chordMap, timbreMap, weights, filters],
   );
   // Keep the list order steady while theme/chord scores arrive in the background.
   // The order only changes when the user changes something, or asks for the update.
@@ -192,7 +209,7 @@ function Discover() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFromArtist = useMemo(
     () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
-    [candidates, reference, chordMap, weights],
+    [candidates, reference, chordMap, timbreMap, weights],
   );
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),

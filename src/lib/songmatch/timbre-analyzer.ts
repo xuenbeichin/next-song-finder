@@ -1,7 +1,7 @@
 /** Browser-only: scans a 30s preview locally for a rough acoustic profile. Audio never leaves the device. */
 import { analyseTimbre, type TimbreInfo } from "./timbre";
 
-const KEY = "songmatch:timbre:v1";
+const KEY = "songmatch:timbre:v2";
 let cache: Record<string, TimbreInfo> | null = null;
 const inflight = new Map<string, Promise<TimbreInfo>>();
 
@@ -11,7 +11,15 @@ function load() {
   return cache!;
 }
 
+let active = 0;
+const queue: (() => void)[] = [];
 async function run(url: string): Promise<TimbreInfo> {
+  if (active >= 2) await new Promise<void>((r) => queue.push(r));
+  active++;
+  try { return await scan(url); } finally { active--; queue.shift()?.(); }
+}
+
+async function scan(url: string): Promise<TimbreInfo> {
   const res = await fetch(url);
   if (!res.ok) return { status: "unavailable" };
   const ctx = new OfflineAudioContext(1, 22050, 22050);

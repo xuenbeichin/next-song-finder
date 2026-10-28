@@ -1,4 +1,5 @@
 import type { ChordInfo } from "./chords";
+import type { TimbreInfo } from "./timbre";
 export const DIMENSIONS = ["theme", "genre", "composition"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
@@ -11,7 +12,7 @@ export const DIMENSION_LABELS: Record<Dimension, string> = {
 export const DIMENSION_HINTS: Record<Dimension, string> = {
   genre: "Shared genre labels on the album.",
   theme: "What the song is about, and how it feels, read from its lyrics.",
-  composition: "Match chords and progressions, plus tempo, instruments, and vocal style.",
+  composition: "Sound texture and instruments first, then a broad tempo groove and chords.",
 };
 
 export type Weights = Record<Dimension, number>;
@@ -69,6 +70,8 @@ export interface Track {
   lyrics?: LyricInfo | undefined;
   /** Chords estimated from the 30s preview (browser analysis); undefined = not analysed yet. */
   chords?: ChordInfo | undefined;
+  /** Sound-texture scan of the 30s preview (browser analysis); undefined = not scanned yet. */
+  timbre?: TimbreInfo | undefined;
   /** Position in the reference artist's related-artist list (0 = closest); -1 = same artist. */
   relatedRank?: number | undefined;
   /** Public playlist this candidate was found in (theme/genre search). */
