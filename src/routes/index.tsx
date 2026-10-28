@@ -164,9 +164,24 @@ function Discover() {
     });
     return () => { live = false; };
   }, [reference?.id, candidates?.length]);
+  // Community style tags (MusicBrainz) sharpen genre scores; looked up in small batches, reference first.
+  const [styleMap, setStyleMap] = useState<Record<string, StyleTags | null>>({});
+  useEffect(() => {
+    if (!reference) return;
+    let live = true;
+    const todo = [reference, ...(candidates ?? [])].filter((t) => t.isrc && !(t.id in styleMap));
+    void (async () => {
+      for (let i = 0; i < todo.length && live; i += 10) {
+        const got = await dataSource.styleTags(todo.slice(i, i + 10)).catch(() => null);
+        if (got && live) setStyleMap((m) => ({ ...got, ...m }));
+      }
+    })();
+    return () => { live = false; };
+  }, [reference?.id, candidates?.length]);
   const withChords = (t: Track): Track => {
     const c = chordMap[t.id], tb = timbreMap[t.id];
-    return c || tb ? { ...t, ...(c ? { chords: c } : {}), ...(tb ? { timbre: tb } : {}) } : t;
+    const st = t.id in styleMap ? { style: styleMap[t.id] } : {};
+    return { ...t, ...st, ...(c ? { chords: c } : {}), ...(tb ? { timbre: tb } : {}) };
   };
   const refWithChords = reference ? withChords(reference) : null;
 
