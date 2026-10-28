@@ -1,6 +1,6 @@
 import type { Track } from "./types";
 
-type T = Omit<Track, "id"> & { id?: string };
+type T = Omit<Track, "id" | "themes" | "themeBasis"> & { id?: string; themes?: string[] };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 /**
@@ -80,6 +80,40 @@ const raw: T[] = [
   { title: "Teardrop", artist: "Massive Attack", album: "Mezzanine", year: 1998, genres: ["Electronic"], popularity: 71, hues: [210, 30],
     features: { vocal: [0.9, 0.1, 0.6, 0.2, 0], instruments: [0.4, 0.2, 0.6, 0.7, 0.2, 0.2], mood: [0.7, 0.3, 0.5, 0.7], sound: [0.3, 0.7, 0.7, 0.7], bpm: 77 },
     vocalDesc: "ethereal, floating vocals", instrDesc: "harpsichord and heartbeat drums", moodDesc: "fragile, nocturnal", soundDesc: "dark, spacious trip-hop production" },
+  // Rock examples used to demonstrate Theme vs Genre vs Composition.
+  // Themes are editorial sample interpretations, not verified lyric analysis.
+  { title: "Wish You Were Here", artist: "Pink Floyd", album: "Wish You Were Here", year: 1975, genres: ["Progressive Rock", "Rock"], popularity: 82, hues: [30, 200],
+    themes: ["grief", "friendship", "absence", "longing"],
+    features: { vocal: [0.4, 0.5, 0.1, 0.5, 0], instruments: [0.1, 1, 0.3, 0, 0, 0.5], mood: [0.85, 0.3, 0.7, 0.4], sound: [0.3, 0.6, 0.5, 0.6], bpm: 60 },
+    vocalDesc: "plain-spoken, weary vocals", instrDesc: "a simple guitar-led arrangement", moodDesc: "reflective, wistful", soundDesc: "warm, uncluttered production" },
+  { title: "So Far Away", artist: "Avenged Sevenfold", album: "Nightmare", year: 2010, genres: ["Metal", "Hard Rock", "Rock"], popularity: 72, hues: [0, 260],
+    themes: ["grief", "friendship", "loss", "longing", "remembrance"],
+    features: { vocal: [0.2, 0.8, 0.1, 0.6, 0], instruments: [0.1, 1, 0.2, 0, 0.4, 1], mood: [0.85, 0.6, 0.5, 0.5], sound: [0.1, 0.9, 0.5, 0.2], bpm: 70 },
+    vocalDesc: "gravelly, emotive vocals", instrDesc: "a full-band arrangement with a prominent electric-guitar solo", moodDesc: "mournful, devoted", soundDesc: "big rock-ballad production" },
+  { title: "Like a Stone", artist: "Audioslave", album: "Audioslave", year: 2002, genres: ["Alternative Rock", "Hard Rock", "Rock"], popularity: 85, hues: [20, 50],
+    themes: ["death", "remembrance", "loss", "friendship", "loneliness"],
+    features: { vocal: [0.2, 0.8, 0.3, 0.6, 0], instruments: [0, 1, 0, 0, 0, 1], mood: [0.8, 0.5, 0.4, 0.6], sound: [0.1, 0.8, 0.4, 0.4], bpm: 108 },
+    vocalDesc: "soulful, raspy vocals", instrDesc: "steady guitar riffs and live drums", moodDesc: "solemn, searching", soundDesc: "clean, punchy rock production" },
+  { title: "Let Down", artist: "Radiohead", album: "OK Computer", year: 1997, genres: ["Alternative Rock", "Rock"], popularity: 78, hues: [190, 90],
+    themes: ["alienation", "sadness", "self-reflection", "depression"],
+    features: { vocal: [0.7, 0.2, 0.5, 0.3, 0.1], instruments: [0.2, 1, 0.1, 0, 0.1, 0.6], mood: [0.85, 0.4, 0.4, 0.6], sound: [0.2, 0.6, 0.8, 0.4], bpm: 76 },
+    vocalDesc: "floating, melancholy vocals", instrDesc: "interlocking chiming guitars", moodDesc: "detached, aching", soundDesc: "layered, shimmering production" },
+  { title: "Endless Rain", artist: "X Japan", album: "Blue Blood", year: 1989, genres: ["Metal", "Rock"], popularity: 60, hues: [240, 330],
+    themes: ["sorrow", "longing", "heartbreak", "healing"],
+    features: { vocal: [0.5, 0.3, 0.6, 0.3, 0], instruments: [0, 0.8, 1, 0, 0.8, 0.7], mood: [0.95, 0.4, 0.6, 0.5], sound: [0.1, 0.8, 0.7, 0.3], bpm: 72 },
+    vocalDesc: "high, dramatic vocals", instrDesc: "piano, strings and a guitar solo", moodDesc: "sorrowful, cathartic", soundDesc: "sweeping power-ballad production" },
+  { title: "Don't Cry", artist: "Guns N' Roses", album: "Use Your Illusion I", year: 1991, genres: ["Hard Rock", "Rock"], popularity: 80, hues: [10, 40],
+    themes: ["heartbreak", "farewell", "comfort", "love"],
+    features: { vocal: [0.3, 0.7, 0.4, 0.4, 0], instruments: [0, 1, 0.2, 0, 0.2, 0.8], mood: [0.85, 0.4, 0.6, 0.4], sound: [0.1, 0.8, 0.5, 0.3], bpm: 66 },
+    vocalDesc: "raspy, pleading vocals", instrDesc: "acoustic and lead guitars over a band", moodDesc: "tender, resigned", soundDesc: "polished rock-ballad production" },
+  { title: "November Rain", artist: "Guns N' Roses", album: "Use Your Illusion I", year: 1991, genres: ["Hard Rock", "Rock"], popularity: 88, hues: [220, 10],
+    themes: ["love", "fear of loss", "change", "heartbreak"],
+    features: { vocal: [0.3, 0.7, 0.3, 0.4, 0], instruments: [0.1, 0.9, 1, 0, 1, 0.8], mood: [0.85, 0.5, 0.6, 0.4], sound: [0, 0.9, 0.7, 0.1], bpm: 80 },
+    vocalDesc: "raspy, soaring vocals", instrDesc: "piano, orchestral strings and guitar solos", moodDesc: "epic, bittersweet", soundDesc: "grand, orchestral production" },
+  { title: "Purple Rain", artist: "Prince", album: "Purple Rain", year: 1984, genres: ["Pop Rock", "Rock", "Soul"], popularity: 86, hues: [290, 320],
+    themes: ["regret", "farewell", "love", "redemption"],
+    features: { vocal: [0.4, 0.4, 0.8, 0.3, 0], instruments: [0.3, 1, 0.3, 0, 0.5, 0.8], mood: [0.85, 0.5, 0.8, 0.3], sound: [0.1, 0.7, 0.8, 0.2], bpm: 57 },
+    vocalDesc: "impassioned falsetto vocals", instrDesc: "gospel-tinged guitar and strings", moodDesc: "regretful, uplifting", soundDesc: "spacious live-feel production" },
   // Invented sample artists — illustrate underground discovery.
   { title: "Velvet Static", artist: "Low Tide Hotel", album: "Rooms Without Windows", year: 2023, genres: ["Alternative R&B", "Bedroom Pop"], popularity: 12, hues: [250, 300], fictional: true,
     features: { vocal: [0.9, 0.2, 0.6, 0.3, 0.3], instruments: [0.7, 0.3, 0.5, 0.4, 0.2, 0.1], mood: [0.9, 0.2, 0.4, 0.7], sound: [0.6, 0.4, 0.8, 0.8], bpm: 74 },
@@ -98,16 +132,46 @@ const raw: T[] = [
     vocalDesc: "warm, low vocals", instrDesc: "dusty samples and Rhodes", moodDesc: "warm, easy", soundDesc: "crackly sample-based production" },
 ];
 
-export const CATALOG: Track[] = raw.map((t) => ({ ...t, id: t.id ?? slug(`${t.artist}-${t.title}`) }));
+/** Rough theme tags derived from the hand-written mood descriptor when no editorial themes exist. */
+const MOOD_THEMES: [RegExp, string][] = [
+  [/heartbr|heartsick/, "heartbreak"], [/longing|yearning|aching|bittersweet/, "longing"], [/lonely/, "loneliness"],
+  [/nostalgic/, "nostalgia"], [/romantic|devoted|lovesick/, "love"], [/griev/, "grief"], [/anxious|dread/, "anxiety"],
+  [/numb|self-destructive|cold/, "numbness"], [/regret/, "regret"], [/vulnerable|fragile/, "vulnerability"],
+  [/hedonistic|hypnotic/, "escapism"], [/brooding|nocturnal|late-night|3am/, "late-night reflection"],
+  [/cosy|sweet|tender|gentle|warm|dreamy/, "tenderness"], [/restless/, "restlessness"],
+];
+
+/** Sample tracks with no preview, to show the unavailable state honestly. */
+const NO_PREVIEW = new Set(["oslo-fen-wilt", "x-japan-endless-rain", "sade-no-ordinary-love"]);
+const q = (t: T) => encodeURIComponent(`${t.title} ${t.artist}`);
+
+export const CATALOG: Track[] = raw.map((t) => {
+  const id = t.id ?? slug(`${t.artist}-${t.title}`);
+  const editorial = !!t.themes?.length;
+  return {
+    ...t,
+    id,
+    themes: editorial ? t.themes! : MOOD_THEMES.filter(([re]) => re.test(t.moodDesc)).map(([, th]) => th),
+    themeBasis: editorial ? "editorial sample tags (not verified lyric analysis)" : "a hand-written mood descriptor",
+    preview: NO_PREVIEW.has(id) ? undefined : { kind: "demo-tone" },
+    // Fictional artists have no real destinations, so no links are shown for them.
+    links: t.fictional
+      ? undefined
+      : {
+          spotify: `https://open.spotify.com/search/${q(t)}`,
+          youtube: `https://www.youtube.com/results?search_query=${q(t)}`,
+          appleMusic: `https://music.apple.com/us/search?term=${q(t)}`,
+          isSearch: true,
+        },
+  };
+});
 
 export const DEMO_REFERENCE_ID = slug("Joji-past won't leave my bed");
 
-export const ALL_GENRES = [
-  "Alternative R&B", "Indie Pop", "Bedroom Pop", "Hip-Hop", "Rock", "Electronic", "Folk", "Soul",
-];
+export const ALL_GENRES = Array.from(new Set(CATALOG.flatMap((t) => t.genres))).sort((a, b) => a.localeCompare(b));
 
 export const ALL_ARTISTS = Array.from(new Set(CATALOG.map((t) => t.artist))).sort((a, b) =>
   a.localeCompare(b),
 );
 
-export const YEAR_BOUNDS: [number, number] = [1990, 2026];
+export const YEAR_BOUNDS: [number, number] = [Math.min(...CATALOG.map((t) => t.year ?? 9999)), 2026];
