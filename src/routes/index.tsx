@@ -11,7 +11,7 @@ import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
-import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useWeights } from "@/lib/songmatch/store";
+import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useSaved, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
 import type { TimbreInfo } from "@/lib/songmatch/timbre";
@@ -63,6 +63,7 @@ function Discover() {
   const [lyricsTotal, setLyricsTotal] = useState(0);
   const [loadingExtra, setLoadingExtra] = useState(false);
   const [history] = useHistory();
+  const [saved] = useSaved();
 
   // Load the reference song from the address; new visitors start with just the search bar.
   useEffect(() => {
@@ -201,7 +202,7 @@ function Discover() {
     const exclude = Array.from(new Set([...known.map((t) => t.id), ...(reference ? [reference.id] : [])])).slice(0, 60);
     const artistIds = Array.from(new Set([...saved.map((t) => t.artistId), ...(reference ? [reference.artistId] : [])].filter(Boolean)));
     // recent searches store only the song id, so use their artists via the cached track lookup
-    for (const h of history.slice(0, 6)) {
+    for (const h of history.slice(0, 3)) {
       const t = await dataSource.getTrack(h.id).catch(() => null);
       if (t?.artistId) artistIds.push(t.artistId);
     }
