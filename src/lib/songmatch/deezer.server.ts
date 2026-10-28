@@ -6,7 +6,17 @@ type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-expli
 
 const cache = new Map<string, Promise<J | null>>();
 
+// Deezer allows ~50 requests per 5 seconds; space requests out to stay under it.
+let nextSlot = 0;
+function slot(): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextSlot);
+  nextSlot = at + 115;
+  return at > now ? new Promise((r) => setTimeout(r, at - now)) : Promise.resolve();
+}
+
 async function get(path: string, attempt = 0): Promise<J | null> {
+  await slot();
   try {
     const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
     if (!res.ok) {
@@ -17,7 +27,7 @@ async function get(path: string, attempt = 0): Promise<J | null> {
     if (json["error"]) {
       // code 4 = rate limit; back off and retry
       if (json["error"].code === 4 && attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
         return get(path, attempt + 1);
       }
       console.error(`Catalog error ${path}`, json["error"]);
