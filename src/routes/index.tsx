@@ -57,6 +57,7 @@ function Discover() {
   const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const [lyricsDone, setLyricsDone] = useState(0);
 
   // Load the reference song: from the address, else today's #1 on the chart.
   useEffect(() => {
@@ -78,8 +79,20 @@ function Discover() {
     let live = true;
     setCandidates(null);
     setError(false);
+    setLyricsDone(0);
     dataSource.getCandidates(reference, extraGenres).then(
-      (c) => live && setCandidates(c),
+      async (c) => {
+        if (!live) return;
+        setCandidates(c);
+        // Read lyrics in small batches; theme scores fill in as they arrive.
+        for (let i = 0; i < c.length && live; i += 10) {
+          const batch = c.slice(i, i + 10).filter((t) => !t.lyrics);
+          const got = batch.length ? await dataSource.lyrics(batch).catch(() => ({} as Record<string, never>)) : {};
+          if (!live) return;
+          setCandidates((prev) => prev && prev.map((t) => (got[t.id] ? { ...t, lyrics: got[t.id] } : t)));
+          setLyricsDone(Math.min(c.length, i + 10));
+        }
+      },
       () => live && setError(true),
     );
     return () => { live = false; };
@@ -226,6 +239,12 @@ function Discover() {
               Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
+            {candidates && lyricsDone < candidates.length && (
+              <p className="mb-3 flex items-center gap-2 text-xs text-primary" role="status">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+                Reading lyrics for theme matching… {lyricsDone} of {candidates.length}. Rankings update as themes come in.
+              </p>
+            )}
 
             {chips.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center gap-1.5" aria-label="Active filters">

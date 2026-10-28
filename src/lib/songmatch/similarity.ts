@@ -50,9 +50,12 @@ function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
   if (a?.status === "instrumental" && b?.status === "instrumental") {
     return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Marked instrumental in LRCLIB." }];
   }
-  if (a?.status !== "found" || b?.status !== "found") {
-    const who = a?.status !== "found" ? "the original" : "this song";
-    const why = (a?.status !== "found" ? a : b)?.status === "instrumental" ? "is instrumental" : "has no lyrics in the open lyrics database";
+  if (!a || !b) {
+    return [0, { text: "Reading lyrics…", confidence: "metadata", basis: LYRIC_BASIS }];
+  }
+  if (a.status !== "found" || b.status !== "found") {
+    const who = a.status !== "found" ? "the original" : "this song";
+    const why = (a.status !== "found" ? a : b).status === "instrumental" ? "is instrumental" : "has no lyrics in the open lyrics database";
     return [0, { text: `Theme unknown: ${who} ${why}.`, confidence: "metadata", basis: LYRIC_BASIS }];
   }
   const shared = b.themes.filter((x) => a.themes.includes(x));

@@ -93,7 +93,7 @@ export function toTrack(t: J): Track {
 }
 
 /** Adds tempo, loudness, release year and album genres. */
-export async function enrich(t: Track): Promise<Track> {
+export async function enrich(t: Track, withLyrics = false): Promise<Track> {
   const [full, album] = await Promise.all([
     cached(`/track/${t.id}`),
     t.albumId ? cached(`/album/${t.albumId}`) : Promise.resolve(null),
@@ -101,7 +101,7 @@ export async function enrich(t: Track): Promise<Track> {
   const base = full ? { ...toTrack(full), relatedRank: t.relatedRank, playlist: t.playlist } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);
-  const lyrics = await lyricInfo(base.title, base.artist, base.durationSec);
+  const lyrics = withLyrics ? await lyricInfo(base.title, base.artist, base.durationSec) : undefined;
   return { ...base, genres, year, lyrics, popularity: t.popularity || base.popularity };
 }
 
@@ -112,7 +112,7 @@ export async function search(q: string): Promise<Track[]> {
 
 export async function track(id: string): Promise<Track | null> {
   const r = await cached(`/track/${enc(id)}`);
-  return r ? enrich(toTrack(r)) : null;
+  return r ? enrich(toTrack(r), true) : null;
 }
 
 export async function chart(): Promise<Track[]> {
@@ -176,7 +176,7 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
   themed.forEach((t) => { if (list.length < related_n + 40) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 70), 6, enrich);
+  return pool(list.slice(0, 70), 6, (t) => enrich(t));
 }
 
 export async function genreList(): Promise<string[]> {
