@@ -2,8 +2,8 @@ import type { Credits } from "./open-data.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
-import { instruments, lyricInfo } from "./open-data.server";
-import type { LyricInfo, Track } from "./types";
+import { instruments, lyricInfo, styleTags } from "./open-data.server";
+import type { LyricInfo, StyleTags, Track } from "./types";
 
 const idSchema = z.object({ id: z.string().regex(/^\d{1,15}$/) });
 const trackSchema = z.object({
@@ -40,5 +40,13 @@ export const getLyricInfo = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<Record<string, LyricInfo>> => {
     const out = await Promise.all(data.items.map(async (i) => [i.id, await lyricInfo(i.title, i.artist, i.durationSec)] as const));
+    return Object.fromEntries(out);
+  });
+
+/** MusicBrainz community style tags for up to 10 recordings (by ISRC). */
+export const getStyleTags = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ items: z.array(z.object({ id: z.string().max(20), isrc: z.string().regex(/^[A-Z0-9]{12}$/i) })).max(10) }).parse(d))
+  .handler(async ({ data }): Promise<Record<string, StyleTags | null>> => {
+    const out = await Promise.all(data.items.map(async (i) => [i.id, await styleTags(i.isrc)] as const));
     return Object.fromEntries(out);
   });

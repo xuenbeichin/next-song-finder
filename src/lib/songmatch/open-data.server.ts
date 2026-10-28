@@ -1,5 +1,5 @@
 import { readLyrics } from "./lyric-themes";
-import type { LyricInfo } from "./types";
+import type { LyricInfo, StyleTags } from "./types";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
 const lyricCache = new Map<string, Promise<LyricInfo>>();
@@ -95,6 +95,44 @@ async function fetchInstruments(isrc: string): Promise<Credits | null> {
   } catch (e) {
     console.error("Instrument lookup failed", e);
     mbCache.delete(isrc);
+    return null;
+  }
+}
+
+const styleCache = new Map<string, Promise<StyleTags | null>>();
+/** MusicBrainz community tags for a recording (by ISRC) and its credited artists. */
+export function styleTags(isrc: string): Promise<StyleTags | null> {
+  let p = styleCache.get(isrc);
+  if (!p) {
+    p = (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100)))).then(() => fetchStyle(isrc));
+    styleCache.set(isrc, p);
+    if (styleCache.size > 3000) styleCache.delete(styleCache.keys().next().value as string);
+  }
+  return p;
+}
+
+type MbTag = { name: string; count: number };
+async function fetchStyle(isrc: string): Promise<StyleTags | null> {
+  try {
+    const res = await fetch(`https://musicbrainz.org/ws/2/isrc/${encodeURIComponent(isrc)}?inc=tags+artists&fmt=json`, {
+      headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) { if (res.status !== 404) styleCache.delete(isrc); return null; }
+    const j = (await res.json()) as { recordings?: { tags?: MbTag[]; "artist-credit"?: { artist?: { tags?: MbTag[] } }[] }[] };
+    const recs = j.recordings ?? [];
+    if (!recs.length) return null;
+    const merge = (lists: MbTag[][]) => {
+      const m = new Map<string, number>();
+      lists.flat().forEach((t) => m.set(t.name, Math.max(m.get(t.name) ?? 0, t.count)));
+      return [...m].filter(([, c]) => c > 0).map(([name, count]) => ({ name, count })).slice(0, 25);
+    };
+    return {
+      recording: merge(recs.map((r) => r.tags ?? [])),
+      artist: merge(recs[0]!["artist-credit"]?.map((c) => c.artist?.tags ?? []) ?? []),
+    };
+  } catch (e) {
+    console.error("Style tag lookup failed", e);
+    styleCache.delete(isrc);
     return null;
   }
 }
