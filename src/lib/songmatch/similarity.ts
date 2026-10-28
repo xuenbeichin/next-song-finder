@@ -22,7 +22,7 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1
 export function foundVia(t: Track): string {
   const r = t.relatedRank;
   if (r === -1) return "Same artist.";
-  if (r !== undefined) return `By an artist fans of the original also play (#${r + 1} on Deezer's list).`;
+  if (r !== undefined) return "By an artist fans of the original also play.";
   if (t.playlist) return `Found in “${t.playlist}”.`;
   return "From the catalog.";
 }
