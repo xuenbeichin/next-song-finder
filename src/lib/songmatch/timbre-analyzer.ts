@@ -1,7 +1,7 @@
 /** Browser-only: scans a 30s preview locally for a rough acoustic profile. Audio never leaves the device. */
 import { analyseTimbre, type TimbreInfo } from "./timbre";
 
-const KEY = "songmatch:timbre:v1";
+const KEY = "songmatch:timbre:v2";
 let cache: Record<string, TimbreInfo> | null = null;
 const inflight = new Map<string, Promise<TimbreInfo>>();
 

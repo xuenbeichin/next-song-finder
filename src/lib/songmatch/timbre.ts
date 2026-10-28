@@ -1,13 +1,16 @@
 /**
  * Pure, conservative acoustic-profile estimate from a short audio clip.
  * Only reports broad sound families it can tell apart from spectrum energy;
- * never names a specific instrument it can't distinguish. Informational only —
- * NOT used in any similarity score.
+ * never names a specific instrument it can't distinguish. The named families are display-only; the numeric profile
+ * feeds the Musical composition score (texture and instrumentation).
  */
 export type TimbreInfo =
-  | { status: "found"; detected: { name: string; strength: number }[] }
-  | { status: "unclear" }
+  | { status: "found"; detected: { name: string; strength: number }[]; profile?: TimbreProfile }
+  | { status: "unclear"; profile?: TimbreProfile }
   | { status: "unavailable" };
+
+/** 0–1 sound-texture measures used by the Musical composition score. */
+export interface TimbreProfile { bass: number; harmonic: number; bright: number; perc: number; tonal: number }
 
 function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
@@ -78,6 +81,8 @@ export function analyseTimbre(samples: Float32Array, sr: number, size = 2048, ho
   if (harm > 0.3) detected.push({ name: "Sustained harmonic instruments (keys, guitar or strings)", strength: harm });
   const bright = clamp((share("presence") + share("air") - 0.08) / 0.2);
   if (bright > 0.4) detected.push({ name: "Bright high-frequency layer (cymbals, distorted guitar or synth)", strength: bright });
-  if (!detected.length) return { status: "unclear" };
-  return { status: "found", detected: detected.sort((a, b) => b.strength - a.strength).map((d) => ({ ...d, strength: Math.round(d.strength * 100) / 100 })) };
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const profile: TimbreProfile = { bass: r2(bass), harmonic: r2(harm), bright: r2(bright), perc: r2(perc), tonal: r2(clamp(tonal)) };
+  if (!detected.length) return { status: "unclear", profile };
+  return { status: "found", profile, detected: detected.sort((a, b) => b.strength - a.strength).map((d) => ({ ...d, strength: Math.round(d.strength * 100) / 100 })) };
 }
