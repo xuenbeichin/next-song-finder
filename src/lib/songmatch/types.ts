@@ -57,6 +57,8 @@ export interface Track {
   popularity: number;
   artworkUrl?: string | undefined;
   previewUrl?: string | undefined;
+  /** Who supplies the 30s preview clip. */
+  previewSource?: "Deezer" | "Apple" | undefined;
   /** 0 when the catalog doesn't know */
   bpm?: number | undefined;
   /** loudness in dB from the catalog */
