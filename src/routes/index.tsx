@@ -1,20 +1,18 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FlaskConical, SearchX, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlbumArt } from "@/components/songmatch/AlbumArt";
 import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
 import { ConfidenceBadge, ConfidenceLegend } from "@/components/songmatch/ConfidenceBadge";
 import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
 import { ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
-import { DEMO_REFERENCE_ID, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
 import { DEFAULT_FILTERS, useFilters, useWeights } from "@/lib/songmatch/store";
-import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" ? { ref: s["ref"] } : {}),
@@ -33,9 +31,9 @@ export const Route = createFileRoute("/")({
 
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
-  { v: "theme", label: "Best theme match" },
+  { v: "listeners", label: "Best listener overlap" },
   { v: "genre", label: "Best genre match" },
-  { v: "composition", label: "Best composition match" },
+  { v: "composition", label: "Closest sound profile" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
   { v: "newest", label: "Newest" },
@@ -45,16 +43,30 @@ const SORTS: { v: SortKey; label: string }[] = [
 function Discover() {
   const { ref } = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
-  const reference = dataSource.getTrack(ref ?? DEMO_REFERENCE_ID) ?? dataSource.getTrack(DEMO_REFERENCE_ID)!;
+  const [reference, setReference] = useState<Track | null>(null);
+  const [refError, setRefError] = useState(false);
   const [filters, setFilters] = useFilters();
   const [weights, setWeights] = useWeights();
   const [candidates, setCandidates] = useState<Track[] | null>(null);
   const [error, setError] = useState(false);
-  const [notFound, setNotFound] = useState<{ q: string; close: Track[] } | null>(null);
+  const [notFound, setNotFound] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
 
+  // Load the reference song: from the address, else today's #1 on the chart.
   useEffect(() => {
+    let live = true;
+    setRefError(false);
+    const p = ref ? dataSource.getTrack(ref) : dataSource.chart().then((c) => (c[0] ? dataSource.getTrack(c[0].id) : null));
+    p.then(
+      (t) => { if (!live) return; if (t) setReference(t); else setRefError(true); },
+      () => live && setRefError(true),
+    );
+    return () => { live = false; };
+  }, [ref, attempt]);
+
+  useEffect(() => {
+    if (!reference) return;
     let live = true;
     setCandidates(null);
     setError(false);
@@ -63,22 +75,31 @@ function Discover() {
       () => live && setError(true),
     );
     return () => { live = false; };
-  }, [reference.id, attempt]);
+  }, [reference?.id, attempt]);
 
   const select = (t: Track) => {
     setNotFound(null);
     navigate({ search: { ref: t.id } });
   };
+  const surprise = async () => {
+    const c = await dataSource.chart().catch(() => []);
+    const pool = c.filter((t) => t.id !== reference?.id);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick) select(pick);
+  };
 
   const results = useMemo(
-    () => (candidates ? applyFilters(recommend(reference, candidates, weights), filters, reference) : []),
+    () => (candidates && reference ? applyFilters(recommend(reference, candidates, weights), filters, reference) : []),
     [candidates, reference, weights, filters],
   );
+  const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
+  const genres = useMemo(() => Array.from(new Set((candidates ?? []).flatMap((t) => t.genres))).sort(), [candidates]);
 
-  const chips = activeChips(filters, reference.artist, setFilters);
+  const refArtist = reference?.artist ?? "this artist";
+  const chips = activeChips(filters, refArtist, setFilters);
   const resetAll = () => setFilters(DEFAULT_FILTERS);
   const panel = (
-    <FiltersPanel filters={filters} setFilters={setFilters} weights={weights} setWeights={setWeights} referenceArtist={reference.artist} onReset={resetAll} />
+    <FiltersPanel filters={filters} setFilters={setFilters} weights={weights} setWeights={setWeights} referenceArtist={refArtist} artists={artists} genres={genres} onReset={resetAll} />
   );
 
   return (
@@ -90,11 +111,7 @@ function Discover() {
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">{BRAND.tagline}</p>
           <div className="mt-8 text-left">
-            <SearchBox
-              onSelect={select}
-              onNotFound={(q, close) => setNotFound({ q, close })}
-              onSurprise={() => select(dataSource.randomTrack(reference.id))}
-            />
+            <SearchBox onSelect={select} onNotFound={(q) => setNotFound(q)} onSurprise={() => void surprise()} />
           </div>
         </div>
       </section>
@@ -105,22 +122,25 @@ function Discover() {
             <div className="flex items-start gap-3">
               <SearchX className="mt-0.5 h-5 w-5 text-muted-foreground" />
               <div className="flex-1">
-                <p className="font-semibold">We couldn't find “{notFound.q}”</p>
-                <p className="text-sm text-muted-foreground">The sample catalog is small for now. Did you mean one of these?</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {notFound.close.map((t) => (
-                    <button key={t.id} type="button" onClick={() => select(t)} className="flex items-center gap-2 rounded-full border border-border py-1 pl-1 pr-3 text-sm hover:border-primary/50">
-                      <AlbumArt track={t} className="h-7 w-7 rounded-full" /> {t.title} <span className="text-muted-foreground">· {t.artist}</span>
-                    </button>
-                  ))}
-                </div>
+                <p className="font-semibold">We couldn't find “{notFound}”</p>
+                <p className="text-sm text-muted-foreground">Check the spelling, or try just the song title or just the artist.</p>
               </div>
               <button type="button" aria-label="Dismiss" onClick={() => setNotFound(null)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
             </div>
           </div>
         )}
 
-        {/* Reference */}
+        {refError ? (
+          <Empty icon={<AlertTriangle className="h-6 w-6" />} title="We couldn't load that song" body="The music catalog didn't respond, or the song no longer exists.">
+            <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
+          </Empty>
+        ) : !reference ? (
+          <div className="mb-8 flex gap-5 rounded-3xl border border-border bg-card p-6" aria-busy="true">
+            <Skeleton className="h-32 w-32 rounded-2xl bg-muted" />
+            <div className="flex-1 space-y-3 pt-2"><Skeleton className="h-3 w-24 bg-muted" /><Skeleton className="h-7 w-2/3 bg-muted" /><Skeleton className="h-4 w-1/3 bg-muted" /></div>
+          </div>
+        ) : (
+        <>
         <section aria-label="Reference song" className="fade-up relative mb-8 overflow-hidden rounded-3xl border border-border bg-card p-5 sm:p-6" key={reference.id}>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
             <ArtPreviewButton track={reference} className="h-28 w-28 rounded-2xl shadow-2xl sm:h-32 sm:w-32" />
@@ -132,25 +152,21 @@ function Discover() {
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
                 {reference.genres.map((g) => <span key={g} className="rounded-full bg-accent px-2.5 py-0.5">{g}</span>)}
-                <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">~{reference.features.bpm} BPM</span>
-                <ConfidenceBadge level="estimated" basis="Sample tempo is a hand-written estimate. Key is unknown." />
+                {reference.bpm ? (
+                  <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{Math.round(reference.bpm)} BPM</span>
+                ) : null}
                 <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
               </div>
             </div>
-            <SaveButton id={reference.id} title={`${reference.title} — ${reference.artist}`} />
+            <SaveButton track={reference} />
           </div>
-          {dataSource.isSample && (
-            <p className="mt-4 flex items-start gap-2 rounded-xl bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-              <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span><strong className="text-foreground">Sample matching.</strong> Album covers and 30-second previews come from Apple's public music catalog when a song is found there. Recommendations still come from a small demo catalog with hand-written descriptors — no audio or lyrics were analysed. Made-up sample artists use demo tones. Nothing here is verified.</span>
-            </p>
-          )}
-          {dataSource.isSample && (
-            <details className="mt-2 rounded-xl px-3 text-xs">
-              <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">What do the data labels mean?</summary>
-              <div className="py-2"><ConfidenceLegend /></div>
-            </details>
-          )}
+          <details className="mt-4 rounded-xl px-3 text-xs">
+            <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">Where does this come from?</summary>
+            <div className="space-y-2 py-2">
+              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Matches are worked out from that information; lyrics and audio aren't analysed.</p>
+              <ConfidenceLegend />
+            </div>
+          </details>
         </section>
 
         <div className="grid gap-8 lg:grid-cols-[320px_1fr]">
@@ -225,6 +241,8 @@ function Discover() {
             )}
           </section>
         </div>
+        </>
+        )}
       </div>
     </main>
   );

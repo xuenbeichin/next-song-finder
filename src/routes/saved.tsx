@@ -3,7 +3,6 @@ import { ArrowLeft, Bookmark } from "lucide-react";
 import { AlbumArt } from "@/components/songmatch/AlbumArt";
 import { SaveButton } from "@/components/songmatch/ResultCard";
 import { BRAND } from "@/lib/songmatch/brand";
-import { dataSource } from "@/lib/songmatch/data-source";
 import { popularityTier } from "@/lib/songmatch/similarity";
 import { useSaved } from "@/lib/songmatch/store";
 
@@ -23,7 +22,7 @@ export const Route = createFileRoute("/saved")({
 
 function Saved() {
   const [saved, setSaved] = useSaved();
-  const tracks = saved.map((id) => dataSource.getTrack(id)).filter((t) => !!t);
+  const tracks = saved;
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
@@ -57,7 +56,7 @@ function Saved() {
               <Link to="/" search={{ ref: t.id }} className="hidden rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:border-primary/50 hover:text-primary sm:inline-block">
                 Find similar
               </Link>
-              <SaveButton id={t.id} title={`${t.title} — ${t.artist}`} />
+              <SaveButton track={t} />
             </li>
           ))}
         </ul>
