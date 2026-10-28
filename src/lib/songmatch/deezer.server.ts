@@ -6,7 +6,17 @@ type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-expli
 
 const cache = new Map<string, Promise<J | null>>();
 
+// Deezer allows ~50 requests per 5 seconds; space requests out to stay under it.
+let nextSlot = 0;
+function slot(): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextSlot);
+  nextSlot = at + 115;
+  return at > now ? new Promise((r) => setTimeout(r, at - now)) : Promise.resolve();
+}
+
 async function get(path: string, attempt = 0): Promise<J | null> {
+  await slot();
   try {
     const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
     if (!res.ok) {
@@ -17,7 +27,7 @@ async function get(path: string, attempt = 0): Promise<J | null> {
     if (json["error"]) {
       // code 4 = rate limit; back off and retry
       if (json["error"].code === 4 && attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
         return get(path, attempt + 1);
       }
       console.error(`Catalog error ${path}`, json["error"]);
@@ -83,15 +93,15 @@ export function toTrack(t: J): Track {
 }
 
 /** Adds tempo, loudness, release year and album genres. */
-export async function enrich(t: Track): Promise<Track> {
+export async function enrich(t: Track, withLyrics = false): Promise<Track> {
   const [full, album] = await Promise.all([
     cached(`/track/${t.id}`),
     t.albumId ? cached(`/album/${t.albumId}`) : Promise.resolve(null),
   ]);
-  const base = full ? { ...toTrack(full), relatedRank: t.relatedRank } : t;
+  const base = full ? { ...toTrack(full), relatedRank: t.relatedRank, playlist: t.playlist } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);
-  const lyrics = await lyricInfo(base.title, base.artist, base.durationSec);
+  const lyrics = withLyrics ? await lyricInfo(base.title, base.artist, base.durationSec) : undefined;
   return { ...base, genres, year, lyrics, popularity: t.popularity || base.popularity };
 }
 
@@ -102,7 +112,7 @@ export async function search(q: string): Promise<Track[]> {
 
 export async function track(id: string): Promise<Track | null> {
   const r = await cached(`/track/${enc(id)}`);
-  return r ? enrich(toTrack(r)) : null;
+  return r ? enrich(toTrack(r), true) : null;
 }
 
 export async function chart(): Promise<Track[]> {
@@ -110,14 +120,50 @@ export async function chart(): Promise<Track[]> {
   return ((r?.["data"] ?? []) as J[]).map(toTrack);
 }
 
-/** Candidate songs from the reference artist and the artists their listeners also play. */
-export async function candidates(ref: Track): Promise<Track[]> {
-  const [related, own] = await Promise.all([
+// Playlist search words per lyric theme, used to find same-theme songs beyond the artist's circle.
+const THEME_QUERY: Record<string, string> = {
+  "Love & romance": "love songs", Heartbreak: "heartbreak", Loneliness: "sad songs", "Longing & memory": "nostalgia",
+  "Self-doubt & struggle": "sad", "Party & nightlife": "party", "Confidence & success": "hype", Desire: "sensual",
+  "Freedom & escape": "road trip", "Hope & healing": "uplifting", "Faith & spirituality": "spiritual",
+  "Anger & conflict": "angry", "Death & mortality": "dark",
+};
+
+/** Songs from public playlists matching the reference's genre and lyric theme. */
+async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<Track[]> {
+  const themes = ref.lyrics?.status === "found" ? ref.lyrics.themes : [];
+  const word = THEME_QUERY[themes[0] ?? ""] ?? "";
+  const genre = ref.genres[0] ?? "";
+  const slowOrSad = (ref.durationSec ?? 0) > 300 || (ref.lyrics?.status === "found" && ref.lyrics.valence < 0) || (ref.bpm ?? 200) < 90;
+  const queries = new Set<string>();
+  if (/rock|metal/i.test(genre) && slowOrSad) queries.add("power ballads");
+  if (genre && word) queries.add(`${genre} ${word}`);
+  else if (genre) queries.add(`${genre} ${slowOrSad ? "ballads" : "classics"}`);
+  extraGenres.slice(0, 3).forEach((g) => queries.add(`${g} ${word || "essentials"}`));
+  const found = await pool([...queries], 3, async (q) => {
+    const r = await cached(`/search/playlist?q=${enc(q)}&limit=6`);
+    const all = (r?.["data"] ?? []) as J[];
+    // playlists titled exactly like the search come first
+    const exact = (pl: J) => String(pl["title"]).toLowerCase().trim() === q.toLowerCase();
+    const pls = [...all.filter(exact), ...all.filter((pl) => !exact(pl))].slice(0, 2);
+    const lists = await pool(pls, 2, (pl) => cached(`/playlist/${pl["id"]}/tracks?limit=60`));
+    return lists.map((l, k) => ((l?.["data"] ?? []) as J[]).map((t) => ({ ...toTrack(t), playlist: String(pls[k]!["title"]) })));
+  }).then((x) => x.flat());
+  // interleave so every query contributes
+  const out: Track[] = [];
+  const max = Math.max(0, ...found.map((f) => f.length));
+  for (let i = 0; i < max; i++) found.forEach((f) => f[i] && out.push(f[i]!));
+  return out;
+}
+
+/** Candidates: the reference artist, artists their fans also play, and same-theme songs from public playlists. */
+export async function candidates(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
+  const [related, own, themed] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
     cached(`/artist/${ref.artistId}/top?limit=6`),
+    themePlaylistTracks(ref, extraGenres),
   ]);
-  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 20);
-  const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=3`));
+  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
+  const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
   const list: Track[] = [];
   const add = (t: Track) => {
@@ -128,5 +174,12 @@ export async function candidates(ref: Track): Promise<Track[]> {
   };
   ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
-  return pool(list.slice(0, 50), 6, enrich);
+  const related_n = list.length;
+  themed.forEach((t) => { if (list.length < related_n + 40) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
+  return pool(list.slice(0, 70), 6, (t) => enrich(t));
+}
+
+export async function genreList(): Promise<string[]> {
+  const r = await cached(`/genre`);
+  return ((r?.["data"] ?? []) as J[]).filter((g) => Number(g["id"]) !== 0).map((g) => String(g["name"]));
 }

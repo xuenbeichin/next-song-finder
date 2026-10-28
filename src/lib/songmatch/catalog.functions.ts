@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
-import { instruments } from "./open-data.server";
-import type { Track } from "./types";
+import { instruments, lyricInfo } from "./open-data.server";
+import type { LyricInfo, Track } from "./types";
 
 const idSchema = z.object({ id: z.string().regex(/^\d{1,15}$/) });
 const trackSchema = z.object({
@@ -23,9 +23,21 @@ export const getCatalogTrack = createServerFn({ method: "GET" })
 export const getChart = createServerFn({ method: "GET" }).handler(async (): Promise<Track[]> => dz.chart());
 
 export const getSimilarCandidates = createServerFn({ method: "POST" })
-  .inputValidator((d) => trackSchema.parse(d) as unknown as Track)
-  .handler(async ({ data }): Promise<Track[]> => dz.candidates(data));
+  .inputValidator((d) => z.object({ ref: trackSchema, genres: z.array(z.string().max(60)).max(5).default([]) }).parse(d) as unknown as { ref: Track; genres: string[] })
+  .handler(async ({ data }): Promise<Track[]> => dz.candidates(data.ref, data.genres));
+
+export const getGenres = createServerFn({ method: "GET" }).handler(async (): Promise<string[]> => dz.genreList());
 
 export const getInstruments = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ isrc: z.string().regex(/^[A-Z0-9]{12}$/i) }).parse(d))
   .handler(async ({ data }): Promise<string[] | null> => instruments(data.isrc));
+
+/** Theme/mood labels from lyrics for up to 10 songs (lyric text never leaves the server). */
+export const getLyricInfo = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ items: z.array(z.object({ id: z.string().max(20), title: z.string().max(300), artist: z.string().max(300), durationSec: z.number().optional() })).max(10) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<Record<string, LyricInfo>> => {
+    const out = await Promise.all(data.items.map(async (i) => [i.id, await lyricInfo(i.title, i.artist, i.durationSec)] as const));
+    return Object.fromEntries(out);
+  });

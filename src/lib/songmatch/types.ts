@@ -4,14 +4,14 @@ export type Dimension = (typeof DIMENSIONS)[number];
 export const DIMENSION_LABELS: Record<Dimension, string> = {
   listeners: "Listener overlap",
   genre: "Genre",
-  theme: "Theme & mood",
+  theme: "Theme",
   composition: "Sound profile",
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
   listeners: "How closely fans of the original also listen to this artist.",
   genre: "Shared genre labels on the album.",
-  theme: "Themes and mood read from the song's lyrics.",
+  theme: "What the song is about, and how it feels, read from its lyrics.",
   composition: "Tempo, loudness and length as reported by the catalog.",
 };
 
@@ -68,6 +68,8 @@ export interface Track {
   lyrics?: LyricInfo | undefined;
   /** Position in the reference artist's related-artist list (0 = closest); -1 = same artist. */
   relatedRank?: number | undefined;
+  /** Public playlist this candidate was found in (theme/genre search). */
+  playlist?: string | undefined;
 }
 
 export interface Recommendation {

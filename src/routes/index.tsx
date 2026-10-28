@@ -16,7 +16,7 @@ import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" ? { ref: s["ref"] } : {}),
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" || typeof s["ref"] === "number" ? { ref: String(s["ref"]) } : {}),
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
@@ -36,7 +36,7 @@ const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
   { v: "listeners", label: "Best listener overlap" },
   { v: "genre", label: "Best genre match" },
-  { v: "theme", label: "Closest theme & mood" },
+  { v: "theme", label: "Closest theme" },
   { v: "composition", label: "Closest sound profile" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
@@ -57,6 +57,7 @@ function Discover() {
   const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const [lyricsDone, setLyricsDone] = useState(0);
 
   // Load the reference song: from the address, else today's #1 on the chart.
   useEffect(() => {
@@ -70,17 +71,35 @@ function Discover() {
     return () => { live = false; };
   }, [ref, attempt]);
 
+  // Picking a genre also pulls in more same-theme songs from that genre.
+  const extraGenres = filters.genres.filter((g) => !reference?.genres.includes(g)).slice(0, 3).sort();
+  const extraKey = extraGenres.join("|");
   useEffect(() => {
     if (!reference) return;
     let live = true;
     setCandidates(null);
     setError(false);
-    dataSource.getCandidates(reference).then(
-      (c) => live && setCandidates(c),
+    setLyricsDone(0);
+    dataSource.getCandidates(reference, extraGenres).then(
+      async (c) => {
+        if (!live) return;
+        setCandidates(c);
+        // Read lyrics in small batches; theme scores fill in as they arrive.
+        for (let i = 0; i < c.length && live; i += 10) {
+          const batch = c.slice(i, i + 10).filter((t) => !t.lyrics);
+          const got = batch.length ? await dataSource.lyrics(batch).catch(() => ({} as Record<string, never>)) : {};
+          if (!live) return;
+          setCandidates((prev) => prev && prev.map((t) => (got[t.id] ? { ...t, lyrics: got[t.id] } : t)));
+          setLyricsDone(Math.min(c.length, i + 10));
+        }
+      },
       () => live && setError(true),
     );
     return () => { live = false; };
-  }, [reference?.id, attempt]);
+  }, [reference?.id, attempt, extraKey]);
+
+  const [onlineGenres, setOnlineGenres] = useState<string[]>([]);
+  useEffect(() => { dataSource.genres().then(setOnlineGenres, () => {}); }, []);
 
   const select = (t: Track) => {
     setNotFound(null);
@@ -99,7 +118,10 @@ function Discover() {
   );
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
-  const genres = useMemo(() => Array.from(new Set((candidates ?? []).flatMap((t) => t.genres))).sort(), [candidates]);
+  const genres = useMemo(
+    () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),
+    [candidates, onlineGenres, filters.genres],
+  );
 
   const refArtist = reference?.artist ?? "this artist";
   const chips = activeChips(filters, refArtist, setFilters);
@@ -217,6 +239,12 @@ function Discover() {
               Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
+            {candidates && lyricsDone < candidates.length && (
+              <p className="mb-3 flex items-center gap-2 text-xs text-primary" role="status">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+                Reading lyrics for theme matching… {lyricsDone} of {candidates.length}. Rankings update as themes come in.
+              </p>
+            )}
 
             {chips.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center gap-1.5" aria-label="Active filters">

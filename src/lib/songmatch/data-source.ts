@@ -1,5 +1,5 @@
-import { getCatalogTrack, getChart, getInstruments, getSimilarCandidates, searchCatalog } from "./catalog.functions";
-import type { Track } from "./types";
+import { getCatalogTrack, getChart, getGenres, getInstruments, getLyricInfo, getSimilarCandidates, searchCatalog } from "./catalog.functions";
+import type { LyricInfo, Track } from "./types";
 
 export interface ResolvedPreview {
   url: string;
@@ -10,7 +10,12 @@ export interface MusicDataSource {
   readonly name: string;
   searchTracks(query: string): Promise<Track[]>;
   getTrack(id: string): Promise<Track | null>;
-  getCandidates(ref: Track): Promise<Track[]>;
+  /** extraGenres pulls in more songs from those genres (theme-matched). */
+  getCandidates(ref: Track, extraGenres?: string[]): Promise<Track[]>;
+  /** Theme/mood readings from lyrics, keyed by track id (max 10 per call). */
+  lyrics(tracks: Track[]): Promise<Record<string, LyricInfo>>;
+  /** Full genre list from the catalog. */
+  genres(): Promise<string[]>;
   /** Current top chart, used for the opening song and "Surprise me". */
   chart(): Promise<Track[]>;
   resolvePreview(track: Track): Promise<ResolvedPreview | null>;
@@ -32,7 +37,9 @@ export const dataSource: MusicDataSource = {
     if (t) trackCache.set(id, t);
     return t;
   },
-  getCandidates: (ref) => getSimilarCandidates({ data: ref }).then(remember),
+  getCandidates: (ref, genres = []) => getSimilarCandidates({ data: { ref, genres } }).then(remember),
+  genres: () => getGenres(),
+  lyrics: (ts) => getLyricInfo({ data: { items: ts.map((t) => ({ id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec })) } }),
   chart() {
     chartP ??= getChart().then(remember).catch((e) => { chartP = null; throw e; });
     return chartP;
