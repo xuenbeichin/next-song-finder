@@ -9,6 +9,7 @@ import {
   type Track,
   type Weights,
 } from "./types";
+import { moodLabel } from "./lyric-themes";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const pct = (x: number) => Math.round(clamp01(x) * 100);
@@ -39,6 +40,29 @@ function genreOf(ref: Track, t: Track): [number, CategoryDetail] {
   return [pct(score), { text, confidence: "metadata", basis: "Album genre labels from the catalog." }];
 }
 
+const LYRIC_BASIS = "Lyrics from LRCLIB, an open lyrics database, scanned for theme words and positive/negative language. Nothing was listened to; it's a word-based reading.";
+
+function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
+  const a = ref.lyrics, b = t.lyrics;
+  if (a?.status === "instrumental" && b?.status === "instrumental") {
+    return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Marked instrumental in LRCLIB." }];
+  }
+  if (a?.status !== "found" || b?.status !== "found") {
+    const who = a?.status !== "found" ? "the original" : "this song";
+    const why = (a?.status !== "found" ? a : b)?.status === "instrumental" ? "is instrumental" : "has no lyrics in the open lyrics database";
+    return [0, { text: `Theme unknown: ${who} ${why}.`, confidence: "metadata", basis: LYRIC_BASIS }];
+  }
+  const shared = b.themes.filter((x) => a.themes.includes(x));
+  const overlap = a.themes.length + b.themes.length ? (2 * shared.length) / (a.themes.length + b.themes.length) : 0.5;
+  const mood = 1 - Math.abs(a.valence - b.valence) / 2;
+  const score = overlap * 0.65 + mood * 0.35;
+  const cue = shared[0] && b.cues[shared[0]]?.length ? ` (e.g. “${b.cues[shared[0]]!.join("”, “")}”)` : "";
+  const themeText = shared.length
+    ? `Both about ${list(shared.map((x) => x.toLowerCase()))}${cue}.`
+    : b.themes.length ? `Different themes: ${b.themes[0]!.toLowerCase()} vs ${a.themes[0]?.toLowerCase() ?? "no clear theme"}.` : "No clear lyrical theme found.";
+  return [pct(score), { text: `${themeText} Mood: ${moodLabel(b.valence)} vs ${moodLabel(a.valence)}.`, confidence: "estimated", basis: LYRIC_BASIS }];
+}
+
 function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
   const parts: { name: string; score: number; note: string }[] = [];
   if (ref.bpm && t.bpm) {
@@ -60,7 +84,7 @@ function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
   return [pct(score), {
     text: `${parts.map((p) => p.note).join(" · ")}.`,
     confidence: "estimated",
-    basis: `Compares ${list(parts.map((p) => p.name))} reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} Key, chords and instruments aren't available, so this is a rough guide.`,
+    basis: `Compares ${list(parts.map((p) => p.name))} reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} Key and chords aren't available, so this is a rough guide.`,
   }];
 }
 
@@ -69,9 +93,10 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).p
 export function categoryBreakdown(ref: Track, t: Track) {
   const [listeners, ld] = listenersOf(t);
   const [genre, gd] = genreOf(ref, t);
+  const [theme, td] = themeOf(ref, t);
   const [composition, cd] = compositionOf(ref, t);
-  const scores: DimensionScores = { listeners, genre, composition };
-  return { scores, details: { listeners: ld, genre: gd, composition: cd } };
+  const scores: DimensionScores = { listeners, genre, theme, composition };
+  return { scores, details: { listeners: ld, genre: gd, theme: td, composition: cd } };
 }
 
 /** Weighted mean of category scores. All-zero weights fall back to equal weighting. */
@@ -125,6 +150,7 @@ export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Re
     best: (a, b) => rankScore(b, f.preferUnderground) - rankScore(a, f.preferUnderground),
     listeners: (a, b) => b.scores.listeners - a.scores.listeners,
     genre: (a, b) => b.scores.genre - a.scores.genre,
+    theme: (a, b) => b.scores.theme - a.scores.theme,
     composition: (a, b) => b.scores.composition - a.scores.composition,
     underground: (a, b) => a.track.popularity - b.track.popularity,
     popular: (a, b) => b.track.popularity - a.track.popularity,

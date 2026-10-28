@@ -117,8 +117,7 @@ export async function candidates(ref: Track): Promise<Track[]> {
     cached(`/artist/${ref.artistId}/top?limit=6`),
   ]);
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 20);
-  // closer artists contribute more songs
-  const tops = await pool(artists, 4, (a, ) => cached(`/artist/${a["id"]}/top?limit=3`));
+  const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=3`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
   const list: Track[] = [];
   const add = (t: Track) => {
