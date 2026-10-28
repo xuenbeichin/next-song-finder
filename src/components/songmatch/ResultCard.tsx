@@ -1,20 +1,20 @@
-import { useState } from "react";
-import { Bookmark, BookmarkCheck, ChevronDown, Users } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, Users } from "lucide-react";
 import { toast } from "sonner";
-import { DIMENSIONS, DIMENSION_LABELS, type Recommendation } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_LABELS, type Recommendation, type StreamingLinks } from "@/lib/songmatch/types";
 import { popularityTier } from "@/lib/songmatch/similarity";
 import { useSaved } from "@/lib/songmatch/store";
-import { AlbumArt } from "./AlbumArt";
+import { ArtPreviewButton } from "./ArtPreviewButton";
+import { ConfidenceBadge } from "./ConfidenceBadge";
 import { cn } from "@/lib/utils";
 
 export function ScoreBar({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex items-center gap-2 text-xs">
-      <span className="w-24 shrink-0 text-muted-foreground">{label}</span>
+      <span className="w-36 shrink-0 font-medium">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="presentation">
         <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${value}%` }} />
       </div>
-      <span className="w-8 text-right font-semibold tabular-nums">{value}%</span>
+      <span className="w-9 text-right font-semibold tabular-nums">{value}%</span>
     </div>
   );
 }
@@ -27,7 +27,8 @@ export function SaveButton({ id, title }: { id: string; title: string }) {
       type="button"
       aria-pressed={on}
       aria-label={on ? `Remove ${title} from saved` : `Save ${title}`}
-      onClick={() => {
+      onClick={(e) => {
+        e.stopPropagation();
         setSaved((s) => (on ? s.filter((x) => x !== id) : [...s, id]));
         toast(on ? "Removed from Saved" : "Saved to your shortlist", { description: title });
       }}
@@ -41,59 +42,100 @@ export function SaveButton({ id, title }: { id: string; title: string }) {
   );
 }
 
-export function ResultCard({ rec, rank }: { rec: Recommendation; rank: number }) {
-  const [open, setOpen] = useState(false);
-  const t = rec.track;
-  const top = [...DIMENSIONS].sort((a, b) => rec.scores[b] - rec.scores[a]).slice(0, 3);
+const SERVICES: { key: keyof Omit<StreamingLinks, "isSearch">; label: string }[] = [
+  { key: "spotify", label: "Open in Spotify" },
+  { key: "youtube", label: "Open on YouTube" },
+  { key: "appleMusic", label: "Open in Apple Music" },
+];
+
+export function ListenLinks({ links }: { links?: StreamingLinks }) {
+  const avail = SERVICES.filter((s) => links?.[s.key]);
+  if (!avail.length) return <p className="text-xs text-muted-foreground">No listening links available for this song.</p>;
   return (
-    <li className="fade-up group rounded-2xl border border-border bg-card p-3 transition-colors hover:border-primary/30 hover:bg-secondary/60 sm:p-4">
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {avail.map((s) => (
+          <a
+            key={s.key}
+            href={links![s.key]}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-medium hover:border-primary/50 hover:text-primary"
+          >
+            {s.label} <ExternalLink className="h-3 w-3" />
+          </a>
+        ))}
+      </div>
+      {links?.isSearch && <p className="mt-1 text-[11px] text-muted-foreground">Demo: these open a search on each service, not a confirmed track page.</p>}
+    </div>
+  );
+}
+
+export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation; rank: number; open: boolean; onToggle: () => void }) {
+  const t = rec.track;
+  const panelId = `breakdown-${t.id}`;
+  return (
+    <li
+      className={cn(
+        "fade-up rounded-2xl border bg-card p-3 transition-colors sm:p-4",
+        open ? "border-primary/50 bg-secondary/60" : "border-border hover:border-primary/30 hover:bg-secondary/40",
+      )}
+    >
       <div className="flex items-start gap-3 sm:gap-4">
         <span className="w-6 pt-3 text-center font-display text-lg font-bold tabular-nums text-muted-foreground">{rank}</span>
-        <AlbumArt track={t} className="h-14 w-14 transition-transform group-hover:scale-105 sm:h-16 sm:w-16" />
-        <div className="min-w-0 flex-1">
+        <ArtPreviewButton track={t} className="h-14 w-14 sm:h-16 sm:w-16" />
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={onToggle}
+          className="min-w-0 flex-1 rounded-lg text-left"
+        >
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h3 className="truncate text-base font-semibold sm:text-lg">{t.title}</h3>
               <p className="truncate text-sm text-muted-foreground">
-                {t.artist}
-                {t.album && ` · ${t.album}`}
-                {t.year && ` · ${t.year}`}
+                {t.artist}{t.album && ` · ${t.album}`}{t.year && ` · ${t.year}`}
               </p>
             </div>
             <div className="text-right">
               <div className="font-display text-xl font-bold tabular-nums text-primary sm:text-2xl">{rec.overall}%</div>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground">match</div>
+              <div className="text-[11px] uppercase tracking-wider text-muted-foreground">sample match</div>
             </div>
-            <SaveButton id={t.id} title={`${t.title} — ${t.artist}`} />
           </div>
           <p className="mt-2 text-sm text-foreground/85">{rec.explanation}</p>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            {top.map((d) => (
+            {DIMENSIONS.map((d) => (
               <span key={d} className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">
                 {DIMENSION_LABELS[d]} {rec.scores[d]}%
               </span>
             ))}
-            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground" title={`Popularity ${t.popularity}/100`}>
+            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
               <Users className="h-3 w-3" /> {popularityTier(t.popularity)} · {t.popularity}
             </span>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
-              className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-            >
-              Breakdown <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
-            </button>
+            <ChevronDown className={cn("ml-auto h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
           </div>
-          {open && (
-            <div className="fade-up mt-3 grid gap-1.5 rounded-xl bg-background/50 p-3 sm:grid-cols-2 sm:gap-x-6">
-              {DIMENSIONS.map((d) => (
-                <ScoreBar key={d} label={DIMENSION_LABELS[d]} value={rec.scores[d]} />
-              ))}
-            </div>
-          )}
-        </div>
+        </button>
+        <SaveButton id={t.id} title={`${t.title} — ${t.artist}`} />
       </div>
+      {open && (
+        <div id={panelId} className="fade-up mt-3 space-y-3 rounded-xl bg-background/50 p-3 sm:ml-[6.5rem]">
+          <p className="text-xs text-muted-foreground">Each category measures a different kind of similarity — a song can share a theme but differ in genre or sound.</p>
+          {DIMENSIONS.map((d) => (
+            <div key={d} className="space-y-1">
+              <ScoreBar label={DIMENSION_LABELS[d]} value={rec.scores[d]} />
+              <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-[9.5rem]">
+                <p className="text-xs text-foreground/85">{rec.details[d].text}</p>
+                <ConfidenceBadge level={rec.details[d].confidence} basis={rec.details[d].basis} />
+              </div>
+            </div>
+          ))}
+          <div className="border-t border-border pt-3">
+            <ListenLinks links={t.links} />
+          </div>
+        </div>
+      )}
     </li>
   );
 }

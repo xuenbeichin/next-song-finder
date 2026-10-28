@@ -4,8 +4,10 @@ import { AlertTriangle, FlaskConical, SearchX, SlidersHorizontal, X } from "luci
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlbumArt } from "@/components/songmatch/AlbumArt";
+import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
+import { ConfidenceBadge, ConfidenceLegend } from "@/components/songmatch/ConfidenceBadge";
 import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
-import { ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
+import { ListenLinks, ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { DEMO_REFERENCE_ID, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
@@ -19,7 +21,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
-      { name: "description", content: BRAND.tagline + " Ranked matches by vocals, mood, instrumentation and more." },
+      { name: "description", content: BRAND.tagline + " Ranked matches by theme, genre and musical composition." },
       { property: "og:title", content: `${BRAND.name} — Find songs like the ones you love` },
       { property: "og:description", content: BRAND.tagline },
       { property: "og:type", content: "website" },
@@ -31,8 +33,9 @@ export const Route = createFileRoute("/")({
 
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
-  { v: "vocals", label: "Best vocal match" },
-  { v: "instrumentation", label: "Best instrumental match" },
+  { v: "theme", label: "Best theme match" },
+  { v: "genre", label: "Best genre match" },
+  { v: "composition", label: "Best composition match" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
   { v: "newest", label: "Newest" },
@@ -49,6 +52,7 @@ function Discover() {
   const [error, setError] = useState(false);
   const [notFound, setNotFound] = useState<{ q: string; close: Track[] } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -119,7 +123,7 @@ function Discover() {
         {/* Reference */}
         <section aria-label="Reference song" className="fade-up relative mb-8 overflow-hidden rounded-3xl border border-border bg-card p-5 sm:p-6" key={reference.id}>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-            <AlbumArt track={reference} className="h-28 w-28 rounded-2xl shadow-2xl sm:h-32 sm:w-32" />
+            <ArtPreviewButton track={reference} className="h-28 w-28 rounded-2xl shadow-2xl sm:h-32 sm:w-32" />
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Matching against</p>
               <h2 className="mt-1 truncate text-2xl font-bold sm:text-3xl">{reference.title}</h2>
@@ -128,17 +132,25 @@ function Discover() {
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
                 {reference.genres.map((g) => <span key={g} className="rounded-full bg-accent px-2.5 py-0.5">{g}</span>)}
-                <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{reference.features.bpm} BPM</span>
+                <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">~{reference.features.bpm} BPM</span>
+                <ConfidenceBadge level="estimated" basis="Sample tempo is a hand-written estimate. Key is unknown." />
                 <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
               </div>
             </div>
+            <div className="sm:hidden"><ListenLinks links={reference.links} /></div>
             <SaveButton id={reference.id} title={`${reference.title} — ${reference.artist}`} />
           </div>
           {dataSource.isSample && (
             <p className="mt-4 flex items-start gap-2 rounded-xl bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Sample recommendations from a small demo catalog with hand-written descriptors — not verified audio analysis.
+              <span><strong className="text-foreground">Sample data.</strong> Recommendations come from a small demo catalog with hand-written descriptors. No audio or lyrics were analysed, previews are synthesized demo tones, and listening links open searches. Nothing here is verified.</span>
             </p>
+          )}
+          {dataSource.isSample && (
+            <details className="mt-2 rounded-xl px-3 text-xs">
+              <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">What do the data labels mean?</summary>
+              <div className="py-2"><ConfidenceLegend /></div>
+            </details>
           )}
         </section>
 
@@ -175,7 +187,7 @@ function Discover() {
             </div>
 
             <p className="mb-3 text-xs text-muted-foreground">
-              Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all qualities equally"}
+              Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
 
@@ -209,7 +221,7 @@ function Discover() {
               </Empty>
             ) : (
               <ol className="space-y-3" aria-live="polite">
-                {results.map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} />)}
+                {results.map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === r.track.id} onToggle={() => setOpenId((o) => (o === r.track.id ? null : r.track.id))} />)}
               </ol>
             )}
           </section>

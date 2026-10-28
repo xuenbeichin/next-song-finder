@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { SiteNav } from "@/components/songmatch/SiteNav";
+import { PlayerBar } from "@/components/songmatch/PlayerBar";
 import { BRAND } from "@/lib/songmatch/brand";
 
 function NotFoundComponent() {
@@ -123,7 +124,8 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <SiteNav />
       <Outlet />
-      <Toaster theme="dark" position="bottom-center" />
+      <PlayerBar />
+      <Toaster theme="dark" position="top-center" />
     </QueryClientProvider>
   );
 }
