@@ -178,5 +178,5 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
 
 export async function genreList(): Promise<string[]> {
   const r = await cached(`/genre`);
-  return ((r?.["data"] ?? []) as J[]).map((g) => String(g["name"])).filter((n) => n !== "All");
+  return ((r?.["data"] ?? []) as J[]).filter((g) => Number(g["id"]) !== 0).map((g) => String(g["name"]));
 }
