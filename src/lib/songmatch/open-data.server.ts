@@ -9,7 +9,8 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
   const key = `${title}|${artist}`.toLowerCase();
   let p = lyricCache.get(key);
   if (!p) {
-    p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).catch(() => {
+    p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).catch((e) => {
+      console.error("Lyrics lookup failed", title, String(e));
       lyricCache.delete(key); // temporary failure: try again next time
       return { status: "missing" } as LyricInfo;
     });
@@ -30,7 +31,7 @@ async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
 
 async function lrc(url: string): Promise<Response> {
   for (let i = 0; ; i++) {
-    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15000) });
     if (res.ok || res.status === 404 || i >= 2) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
       return res;
