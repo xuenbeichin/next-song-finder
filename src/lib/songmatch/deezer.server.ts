@@ -140,8 +140,8 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   else if (genre) queries.add(`${genre} ${slowOrSad ? "ballads" : "classics"}`);
   // Songs sharing the title's key image (e.g. "rain"), via curated playlists like "Rain songs".
   const STOP = new Set(["the", "you", "your", "with", "love", "feat", "this", "that", "from", "version", "remaster", "live", "edit", "what", "when"]);
-  const word0 = ref.title.toLowerCase().replace(/\(.*?\)/g, "").split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !STOP.has(w)).sort((a, b) => b.length - a.length)[0];
-  if (word0) queries.add(`${word0} songs`);
+  const word0 = ref.title.toLowerCase().replace(/\(.*?\)/g, "").split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !STOP.has(w)).pop();
+  if (word0) queries.add(`songs about ${word0}`);
   extraGenres.slice(0, 3).forEach((g) => queries.add(`${g} ${word || "essentials"}`));
   const found = await pool([...queries], 3, async (q) => {
     const r = await cached(`/search/playlist?q=${enc(q)}&limit=6`);
