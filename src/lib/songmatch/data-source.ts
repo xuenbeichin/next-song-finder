@@ -1,9 +1,17 @@
 import { CATALOG } from "./catalog";
 import type { Track } from "./types";
 
+export interface ResolvedPreview {
+  url: string;
+  /** true when the audio is a placeholder rather than the real song */
+  demo: boolean;
+  /** true only when a connected, reliable source confirmed this is the song's preview */
+  verified: boolean;
+}
+
 /**
- * Swap this implementation for a real catalog / audio-feature API later.
- * The UI only talks to this interface.
+ * Swap this implementation for a real catalog / audio-feature / preview /
+ * streaming-link API later. The UI only talks to this interface.
  */
 export interface MusicDataSource {
   readonly isSample: boolean;
@@ -12,6 +20,8 @@ export interface MusicDataSource {
   getTrack(id: string): Track | undefined;
   getCandidates(ref: Track): Promise<Track[]>;
   randomTrack(excludeId?: string): Track;
+  /** Resolve playable preview audio, or null when none exists. */
+  resolvePreview(track: Track): Promise<ResolvedPreview | null>;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
@@ -27,6 +37,8 @@ const dice = (a: string, b: string) => {
   A.forEach((x) => B.has(x) && n++);
   return (2 * n) / (A.size + B.size);
 };
+
+const toneCache = new Map<string, string>();
 
 export const mockDataSource: MusicDataSource = {
   isSample: true,
@@ -55,6 +67,19 @@ export const mockDataSource: MusicDataSource = {
   randomTrack(excludeId) {
     const pool = CATALOG.filter((t) => t.id !== excludeId);
     return pool[Math.floor(Math.random() * pool.length)] ?? CATALOG[0]!;
+  },
+  async resolvePreview(track) {
+    const p = track.preview;
+    if (!p) return null;
+    if (p.kind === "url") return { url: p.url, demo: false, verified: p.verified };
+    let url = toneCache.get(track.id);
+    if (!url) {
+      await new Promise((r) => setTimeout(r, 250));
+      const { synthesizeDemoTone } = await import("./demo-tone");
+      url = URL.createObjectURL(synthesizeDemoTone(track));
+      toneCache.set(track.id, url);
+    }
+    return { url, demo: true, verified: false };
   },
 };
 
