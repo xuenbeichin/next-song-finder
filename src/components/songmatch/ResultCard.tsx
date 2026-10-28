@@ -48,7 +48,7 @@ const SERVICES: { key: keyof Omit<StreamingLinks, "isSearch">; label: string }[]
   { key: "appleMusic", label: "Open in Apple Music" },
 ];
 
-export function ListenLinks({ links }: { links?: StreamingLinks }) {
+export function ListenLinks({ links }: { links?: StreamingLinks | undefined }) {
   const avail = SERVICES.filter((s) => links?.[s.key]);
   if (!avail.length) return <p className="text-xs text-muted-foreground">No listening links available for this song.</p>;
   return (
