@@ -7,7 +7,7 @@
 export type TimbreInfo =
   | { status: "found"; detected: { name: string; strength: number }[]; profile?: TimbreProfile }
   | { status: "unclear"; profile?: TimbreProfile }
-  | { status: "unavailable" };
+  | { status: "unavailable"; profile?: undefined };
 
 /** 0–1 sound-texture measures used by the Musical composition score. */
 export interface TimbreProfile { bass: number; harmonic: number; bright: number; perc: number; tonal: number }

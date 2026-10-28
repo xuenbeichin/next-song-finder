@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFilters, categoryBreakdown, recommend, weightedScore , grooveScore } from "./similarity";
+import { applyFilters, categoryBreakdown, recommend, weightedScore, grooveScore } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
 
