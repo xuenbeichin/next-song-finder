@@ -23,8 +23,10 @@ export const getCatalogTrack = createServerFn({ method: "GET" })
 export const getChart = createServerFn({ method: "GET" }).handler(async (): Promise<Track[]> => dz.chart());
 
 export const getSimilarCandidates = createServerFn({ method: "POST" })
-  .inputValidator((d) => trackSchema.parse(d) as unknown as Track)
-  .handler(async ({ data }): Promise<Track[]> => dz.candidates(data));
+  .inputValidator((d) => z.object({ ref: trackSchema, genres: z.array(z.string().max(60)).max(5).default([]) }).parse(d) as unknown as { ref: Track; genres: string[] })
+  .handler(async ({ data }): Promise<Track[]> => dz.candidates(data.ref, data.genres));
+
+export const getGenres = createServerFn({ method: "GET" }).handler(async (): Promise<string[]> => dz.genreList());
 
 export const getInstruments = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ isrc: z.string().regex(/^[A-Z0-9]{12}$/i) }).parse(d))

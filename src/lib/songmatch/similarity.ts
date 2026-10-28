@@ -17,6 +17,9 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1
 
 function listenersOf(t: Track): [number, CategoryDetail] {
   const r = t.relatedRank;
+  if (r === undefined && t.playlist) {
+    return [40, { text: `Listed in the public playlist “${t.playlist}”, found by searching this song's genre and theme.`, confidence: "metadata", basis: "Playlist co-listing from Deezer; weaker than a direct fans-also-play link." }];
+  }
   if (r === -1) {
     return [100, { text: "Same artist.", confidence: "verified", basis: "Both songs are credited to the same artist in the catalog." }];
   }
@@ -110,7 +113,10 @@ function summarize(ref: Track, t: Track, scores: DimensionScores): string {
   const sorted = [...DIMENSIONS].sort((a, b) => scores[b] - scores[a]);
   const best = sorted[0] as Dimension;
   const worst = sorted[sorted.length - 1] as Dimension;
-  const prefix = ref.artistId === t.artistId ? "Same artist. " : "";
+  const about = t.lyrics?.status === "found" && t.lyrics.themes.length
+    ? `About ${list(t.lyrics.themes.slice(0, 2).map((x) => x.toLowerCase()))}, ${moodLabel(t.lyrics.valence)}. `
+    : t.lyrics?.status === "instrumental" ? "Instrumental. " : "";
+  const prefix = about + (ref.artistId === t.artistId ? "Same artist. " : "");
   const tail = scores[worst] < 45 ? `; ${DIMENSION_LABELS[worst].toLowerCase()} differs` : "";
   return `${prefix}Closest on ${DIMENSION_LABELS[best].toLowerCase()}${tail}.`;
 }

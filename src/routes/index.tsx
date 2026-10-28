@@ -36,7 +36,7 @@ const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
   { v: "listeners", label: "Best listener overlap" },
   { v: "genre", label: "Best genre match" },
-  { v: "theme", label: "Closest theme & mood" },
+  { v: "theme", label: "Closest theme" },
   { v: "composition", label: "Closest sound profile" },
   { v: "underground", label: "Most underground" },
   { v: "popular", label: "Most popular" },
