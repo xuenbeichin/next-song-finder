@@ -11,6 +11,7 @@ import {
 } from "./types";
 import { moodLabel } from "./lyric-themes";
 import { listenWhen } from "./listen-when";
+import { chordSimilarity, mainLoop } from "./chords";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const pct = (x: number) => Math.round(clamp01(x) * 100);
@@ -74,16 +75,31 @@ function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
   if (ref.durationSec && t.durationSec) {
     parts.push({ name: "length", score: clamp01(1 - Math.abs(ref.durationSec - t.durationSec) / 180), note: `${fmt(t.durationSec)} vs ${fmt(ref.durationSec)}` });
   }
+  const chord = chordSimilarity(ref.chords, t.chords);
+  if (chord !== null && t.chords?.status === "found") {
+    // chords weigh double: they describe the music far better than length or loudness
+    const loop = mainLoop(t.chords.numerals).join("–");
+    const p = { name: "chords", score: chord, note: `chords ${loop} in ${t.chords.key}${t.chords.pattern ? ` (${t.chords.pattern})` : ""}` };
+    parts.unshift(p, { ...p, note: "" });
+  }
   if (!parts.length) {
     return [0, { text: "Composition details unknown for this song.", confidence: "metadata", basis: "The catalog has no tempo, loudness or length for it." }];
   }
   const score = parts.reduce((s, p) => s + p.score, 0) / parts.length;
   const hasTempo = parts.some((p) => p.name === "tempo");
   return [pct(score), {
-    text: `${parts.map((p) => p.note).join(" · ")}.`,
+    text: `${parts.map((p) => p.note).filter(Boolean).join(" · ")}.`,
     confidence: "estimated",
-    basis: `Compares ${list(parts.map((p) => p.name))} reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} No chord or key data is connected yet, so chords aren't compared.`,
+    basis: `Compares ${list([...new Set(parts.map((p) => p.name))])}. Tempo, loudness and length are reported by Deezer.${hasTempo ? "" : " Tempo isn't listed for one of the songs."} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
   }];
+}
+
+export const CHORD_BASIS = "Chords and key are estimated by SongMatch from each song's 30-second preview (pitch analysis of the audio clip), so they can be wrong — especially with heavy distortion or no clear harmony.";
+function chordGap(ref: Track, t: Track) {
+  const side = ref.chords?.status !== "found" ? ref.chords : t.chords;
+  const who = ref.chords?.status !== "found" ? "the original" : "this song";
+  if (!side) return `Chords for ${who} are still being estimated; this isn't counted against the match.`;
+  return `Chords for ${who} couldn't be estimated from its preview, so chords are left out of this score (not counted as a mismatch).`;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
