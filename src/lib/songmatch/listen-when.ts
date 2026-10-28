@@ -19,7 +19,7 @@ const LINES: Record<string, Pools> = {
   },
   Loneliness: {
     dark: ["the group chat is asleep and your thoughts aren't.", "the streetlights are your only company.", "your room feels bigger than it should."],
-    bright: ["you're taking yourself out for dinner, table for one.", "solo wandering a city that doesn't know you.", "your own company is starting to feel good."],
+    bright: ["you're taking yourself out for dinner, table for one.", "you're wandering a city that doesn't know you.", "your own company is starting to feel good."],
   },
   "Longing & memory": {
     dark: ["an old song ambushes you in the supermarket.", "you drive past a house that used to be home.", "you're scrolling back six years in your camera roll."],

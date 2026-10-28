@@ -150,6 +150,7 @@ function summarize(ref: Track, t: Track, scores: DimensionScores): string {
 }
 
 export function recommend(ref: Track, candidates: Track[], weights: Weights): Recommendation[] {
+  const usedLines = new Set<string>(); // no two songs in a list share a "Listen when…" line
   return candidates
     .filter((t) => t.id !== ref.id)
     .map((t) => {
@@ -161,7 +162,7 @@ export function recommend(ref: Track, candidates: Track[], weights: Weights): Re
         overall: weightedScore(scores, weights),
         explanation: summarize(ref, t, scores),
         foundVia: foundVia(t),
-        listenWhen: listenWhen(t),
+        listenWhen: listenWhen(t, usedLines),
         sameArtist: t.artistId === ref.artistId,
       };
     });
