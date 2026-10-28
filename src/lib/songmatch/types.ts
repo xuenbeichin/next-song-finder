@@ -1,18 +1,16 @@
-export const DIMENSIONS = ["listeners", "genre", "theme", "composition"] as const;
+export const DIMENSIONS = ["theme", "genre", "composition"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
 export const DIMENSION_LABELS: Record<Dimension, string> = {
-  listeners: "Listener overlap",
   genre: "Genre",
   theme: "Theme",
-  composition: "Sound profile",
+  composition: "Musical composition",
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
-  listeners: "How closely fans of the original also listen to this artist.",
   genre: "Shared genre labels on the album.",
   theme: "What the song is about, and how it feels, read from its lyrics.",
-  composition: "Tempo, loudness and length as reported by the catalog.",
+  composition: "Match chords and progressions, plus tempo, instruments, and vocal style.",
 };
 
 export type Weights = Record<Dimension, number>;
@@ -78,11 +76,14 @@ export interface Recommendation {
   details: Record<Dimension, CategoryDetail>;
   overall: number;
   explanation: string;
+  /** How this candidate was found (fans-also-play, playlist, title search). */
+  foundVia: string;
+  listenWhen: string | null;
   sameArtist: boolean;
 }
 
 export type ArtistMode = "any" | "exclude-ref" | "choose";
-export type SortKey = "best" | "listeners" | "genre" | "theme" | "composition" | "underground" | "popular" | "newest" | "oldest";
+export type SortKey = "best" | "genre" | "theme" | "composition" | "underground" | "popular" | "newest" | "oldest";
 
 export interface Filters {
   artistMode: ArtistMode;
