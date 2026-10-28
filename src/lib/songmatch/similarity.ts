@@ -1,3 +1,4 @@
+import { genreSimilarity } from "./genre-profile";
 import {
   DIMENSIONS,
   DIMENSION_LABELS,
@@ -26,15 +27,7 @@ export function foundVia(t: Track): string {
   return "From the catalog.";
 }
 
-function genreOf(ref: Track, t: Track): [number, CategoryDetail] {
-  if (!ref.genres.length || !t.genres.length) {
-    return [0, { text: "Genre not listed in the catalog for one of these songs.", confidence: "metadata", basis: "No album genre labels available." }];
-  }
-  const shared = t.genres.filter((g) => ref.genres.includes(g));
-  const score = (2 * shared.length) / (ref.genres.length + t.genres.length);
-  const text = shared.length ? `Both listed as ${list(shared)}.` : `Different labels: ${t.genres[0]} vs ${ref.genres[0]}.`;
-  return [pct(score), { text, confidence: "metadata", basis: "Album genre labels from the catalog." }];
-}
+const genreOf = genreSimilarity;
 
 const LYRIC_BASIS = "Lyrics from LRCLIB, an open lyrics database, scanned for theme words and positive/negative language. Nothing was listened to; it's a word-based reading.";
 

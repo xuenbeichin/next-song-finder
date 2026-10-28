@@ -10,7 +10,7 @@ export const DIMENSION_LABELS: Record<Dimension, string> = {
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
-  genre: "Shared genre labels on the album.",
+  genre: "Broad catalog genre plus community style tags; a shared broad label alone never makes a full match.",
   theme: "What the song is about, and how it feels, read from its lyrics.",
   composition: "Sound texture and instruments first, then a broad tempo groove and chords.",
 };
@@ -45,6 +45,10 @@ export type LyricInfo =
   | { status: "instrumental" }
   | { status: "missing" };
 
+export type StyleTag = { name: string; count: number };
+/** MusicBrainz community tags (not official genres); recording = this song, artist = the main artist(s). */
+export interface StyleTags { recording: StyleTag[]; artist: StyleTag[] }
+
 export interface Track {
   id: string;
   title: string;
@@ -68,6 +72,8 @@ export interface Track {
   links: StreamingLinks;
   isrc?: string | undefined;
   lyrics?: LyricInfo | undefined;
+  /** Community style tags; null = looked up and none found; undefined = not looked up yet. */
+  style?: StyleTags | null | undefined;
   /** Chords estimated from the 30s preview (browser analysis); undefined = not analysed yet. */
   chords?: ChordInfo | undefined;
   /** Sound-texture scan of the 30s preview (browser analysis); undefined = not scanned yet. */
