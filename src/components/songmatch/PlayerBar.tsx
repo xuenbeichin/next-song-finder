@@ -25,7 +25,6 @@ export function PlayerBar() {
             <p className="truncate text-sm font-semibold">{t.title}</p>
             <p className="truncate text-xs text-muted-foreground">
               {t.artist}
-              {p.demo && <span className="ml-1.5 rounded bg-accent px-1 py-px text-[10px] font-semibold uppercase text-accent-foreground">Demo tone</span>}
             </p>
           </div>
           {active ? (
@@ -58,7 +57,7 @@ export function PlayerBar() {
                 <span className="w-8">{fmt(p.duration)}</span>
               </div>
               <span className="hidden text-[11px] text-muted-foreground md:inline">
-                {p.status === "stopped" ? "Stopped" : p.status === "loading" ? "Loading…" : p.demo ? "Placeholder, not the song" : "30s preview"}
+                {p.status === "stopped" ? "Stopped" : p.status === "loading" ? "Loading…" : "30s preview · Deezer"}
               </span>
             </>
           ) : (

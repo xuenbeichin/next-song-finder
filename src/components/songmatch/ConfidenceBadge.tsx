@@ -11,8 +11,8 @@ export const CONFIDENCE_LABELS: Record<Confidence, string> = {
 
 export const CONFIDENCE_HELP: Record<Confidence, string> = {
   verified: "Confirmed by a connected, reliable data source.",
-  estimated: "Approximated from descriptions. Not measured, so it may be wrong.",
-  metadata: "Taken from tags, genre labels, or descriptions attached to the track. No audio was analysed.",
+  estimated: "Worked out from catalog numbers like tempo and loudness. A rough guide, not a full audio analysis.",
+  metadata: "Taken from labels or lists the catalog attaches to the song or artist.",
 };
 
 export function ConfidenceBadge({ level, basis, className }: { level: Confidence; basis?: string; className?: string }) {
@@ -43,7 +43,7 @@ export function ConfidenceLegend() {
       {(["verified", "estimated", "metadata"] as Confidence[]).map((c) => (
         <div key={c}>
           <dt className="font-semibold text-foreground">{CONFIDENCE_LABELS[c]}</dt>
-          <dd>{CONFIDENCE_HELP[c]}{c === "verified" && " Not used in this demo."}</dd>
+          <dd>{CONFIDENCE_HELP[c]}</dd>
         </div>
       ))}
     </dl>

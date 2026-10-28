@@ -1,89 +1,64 @@
-export const DIMENSIONS = ["theme", "genre", "composition"] as const;
+export const DIMENSIONS = ["listeners", "genre", "composition"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
 export const DIMENSION_LABELS: Record<Dimension, string> = {
-  theme: "Theme",
+  listeners: "Listener overlap",
   genre: "Genre",
-  composition: "Musical Composition",
+  composition: "Sound profile",
 };
 
 export const DIMENSION_HINTS: Record<Dimension, string> = {
-  theme: "Match emotional meaning, mood, and subject.",
-  genre: "Match musical style, from broad genres to subgenres.",
-  composition: "Match sound and musical details like tempo, instruments, chords, and vocals.",
+  listeners: "How closely fans of the original also listen to this artist.",
+  genre: "Shared genre labels on the album.",
+  composition: "Tempo, loudness and length as reported by the catalog.",
 };
 
 export type Weights = Record<Dimension, number>;
 export type DimensionScores = Record<Dimension, number>;
 
 /**
- * How sure we are about a detail.
- * - verified: confirmed by a connected, reliable data source (never used for sample data)
- * - estimated: approximated from descriptors, not measured
- * - metadata: taken from tags/genre labels/descriptions that came with the track
+ * - verified: confirmed directly by the connected catalog
+ * - estimated: derived/approximated from catalog values
+ * - metadata: taken from labels attached to the track or album
  */
 export type Confidence = "verified" | "estimated" | "metadata";
 
 export interface CategoryDetail {
   text: string;
   confidence: Confidence;
-  /** Plain description of what the detail is based on. */
   basis: string;
 }
 
-/** Feature descriptors. A real audio-feature API would supply these. */
-export interface TrackFeatures {
-  /** [airy, raspy, falsetto, deep, processed] 0–1 */
-  vocal: number[];
-  /** [synth, guitar, piano, 808/beats, strings, live drums] 0–1 */
-  instruments: number[];
-  /** [melancholy, energy, warmth, darkness] 0–1 */
-  mood: number[];
-  /** [lo-fi, polished, reverb, sparse] 0–1 */
-  sound: number[];
-  /** Approximate tempo; sample values are estimates. */
-  bpm: number;
-}
-
-/** Where a 30-second preview comes from. */
-export type PreviewSource =
-  | { kind: "demo-tone" } // synthesized placeholder, NOT the song
-  | { kind: "url"; url: string; verified: boolean };
-
-/** Only include a service when a valid URL exists. */
 export interface StreamingLinks {
+  /** exact track page */
+  deezer?: string;
+  /** search pages, not confirmed track pages */
   spotify?: string;
   youtube?: string;
   appleMusic?: string;
-  /** true when links are search pages rather than confirmed track pages */
-  isSearch?: boolean;
 }
 
 export interface Track {
   id: string;
   title: string;
   artist: string;
-  album?: string;
-  year?: number;
-  /** most specific first, e.g. ["Progressive Rock", "Rock"] */
+  artistId: string;
+  album?: string | undefined;
+  albumId?: string | undefined;
+  year?: number | undefined;
   genres: string[];
-  /** 0 (underground) – 100 (mainstream) */
+  /** 0 (underground) – 100 (mainstream), from catalog rank */
   popularity: number;
-  /** two hues used for the generated artwork gradient */
-  hues: [number, number];
-  features: TrackFeatures;
-  /** Subject/emotional themes. */
-  themes: string[];
-  /** What the themes are based on, e.g. "editorial sample tags". */
-  themeBasis: string;
-  vocalDesc: string;
-  instrDesc: string;
-  moodDesc: string;
-  soundDesc: string;
-  preview?: PreviewSource | undefined;
-  links?: StreamingLinks | undefined;
-  /** true for invented sample artists */
-  fictional?: boolean;
+  artworkUrl?: string | undefined;
+  previewUrl?: string | undefined;
+  /** 0 when the catalog doesn't know */
+  bpm?: number | undefined;
+  /** loudness in dB from the catalog */
+  gain?: number | undefined;
+  durationSec?: number | undefined;
+  links: StreamingLinks;
+  /** Position in the reference artist's related-artist list (0 = closest); -1 = same artist. */
+  relatedRank?: number | undefined;
 }
 
 export interface Recommendation {
@@ -96,15 +71,7 @@ export interface Recommendation {
 }
 
 export type ArtistMode = "any" | "exclude-ref" | "choose";
-export type SortKey =
-  | "best"
-  | "theme"
-  | "genre"
-  | "composition"
-  | "underground"
-  | "popular"
-  | "newest"
-  | "oldest";
+export type SortKey = "best" | "listeners" | "genre" | "composition" | "underground" | "popular" | "newest" | "oldest";
 
 export interface Filters {
   artistMode: ArtistMode;
@@ -115,3 +82,5 @@ export interface Filters {
   years: [number, number];
   sort: SortKey;
 }
+
+export const YEAR_BOUNDS: [number, number] = [1950, new Date().getFullYear()];

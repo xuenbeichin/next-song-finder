@@ -1,44 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { CATALOG, DEMO_REFERENCE_ID } from "./catalog";
-import { applyFilters, categoryBreakdown, popularityTier, recommend, weightedScore } from "./similarity";
+import { applyFilters, categoryBreakdown, recommend, weightedScore } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
+import type { Track } from "./types";
 
-const scores = { theme: 100, genre: 0, composition: 0 };
-const byId = (id: string) => CATALOG.find((t) => t.id === id)!;
-const ref = byId(DEMO_REFERENCE_ID);
-const wish = byId("pink-floyd-wish-you-were-here");
+// Test fixtures only — the app itself reads from the live catalog.
+const mk = (p: Partial<Track>): Track => ({ id: "1", title: "t", artist: "a", artistId: "10", genres: [], popularity: 50, links: {}, ...p });
+const ref = mk({ id: "1", artistId: "10", genres: ["Alternative", "Rock"], bpm: 120, gain: -8, durationSec: 240 });
 
 describe("similarity", () => {
   it("weights the overall score by chosen priorities", () => {
-    expect(weightedScore(scores, { theme: 100, genre: 0, composition: 0 })).toBe(100);
-    expect(weightedScore(scores, { theme: 50, genre: 50, composition: 0 })).toBe(50);
+    const s = { listeners: 100, genre: 0, composition: 0 };
+    expect(weightedScore(s, { listeners: 100, genre: 0, composition: 0 })).toBe(100);
+    expect(weightedScore(s, { listeners: 50, genre: 50, composition: 0 })).toBe(50);
+    expect(weightedScore(s, { listeners: 0, genre: 0, composition: 0 })).toBe(33);
   });
-  it("uses equal weights when all priorities are off", () => {
-    expect(weightedScore(scores, { theme: 0, genre: 0, composition: 0 })).toBe(33);
+  it("closer related artists score higher on listener overlap", () => {
+    const a = categoryBreakdown(ref, mk({ id: "2", relatedRank: 0 })).scores.listeners;
+    const b = categoryBreakdown(ref, mk({ id: "3", relatedRank: 8 })).scores.listeners;
+    expect(a).toBeGreaterThan(b);
   });
-  it("So Far Away shares more theme with Wish You Were Here than Let Down", () => {
-    const sfa = categoryBreakdown(wish, byId("avenged-sevenfold-so-far-away")).scores.theme;
-    const letDown = categoryBreakdown(wish, byId("radiohead-let-down")).scores.theme;
-    expect(sfa).toBeGreaterThan(letDown);
+  it("same artist is verified, genre labels are metadata", () => {
+    const d = categoryBreakdown(ref, mk({ id: "2", artistId: "10", relatedRank: -1, genres: ["Rock"] })).details;
+    expect(d.listeners.confidence).toBe("verified");
+    expect(d.genre.confidence).toBe("metadata");
   });
-  it("never labels sample details as verified", () => {
-    const recs = recommend(wish, CATALOG, DEFAULT_WEIGHTS);
-    expect(recs.flatMap((r) => Object.values(r.details)).some((d) => d.confidence === "verified")).toBe(false);
+  it("unknown sound details score 0 instead of being invented", () => {
+    expect(categoryBreakdown(ref, mk({ id: "2" })).scores.composition).toBe(0);
   });
-  it("genre filter works independently of genre score", () => {
-    const recs = applyFilters(recommend(ref, CATALOG, DEFAULT_WEIGHTS), { ...DEFAULT_FILTERS, genres: ["Metal"] }, ref);
-    expect(recs.length).toBeGreaterThan(0);
-    expect(recs.every((r) => r.track.genres.includes("Metal"))).toBe(true);
-  });
-  it("fictional artists get no listening links", () => {
-    expect(CATALOG.filter((t) => t.fictional).every((t) => !t.links)).toBe(true);
-  });
-  it("exclude reference artist removes Joji tracks", () => {
-    const recs = applyFilters(recommend(ref, CATALOG, DEFAULT_WEIGHTS), { ...DEFAULT_FILTERS, artistMode: "exclude-ref" }, ref);
-    expect(recs.some((r) => r.track.artist === "Joji")).toBe(false);
-  });
-  it("popularity tiers", () => {
-    expect(popularityTier(20)).toBe("Underground");
-    expect(popularityTier(80)).toBe("Mainstream");
+  it("exclude-ref removes the original artist", () => {
+    const recs = recommend(ref, [mk({ id: "2", artistId: "10", relatedRank: -1 }), mk({ id: "3", artistId: "11", relatedRank: 0 })], DEFAULT_WEIGHTS);
+    const out = applyFilters(recs, { ...DEFAULT_FILTERS, artistMode: "exclude-ref" }, ref);
+    expect(out.map((r) => r.track.id)).toEqual(["3"]);
   });
 });

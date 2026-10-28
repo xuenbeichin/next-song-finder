@@ -9,6 +9,6 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-- SongMatch UI only talks to `MusicDataSource` in src/lib/songmatch/data-source.ts; swap the mock for a real catalog/audio-feature API there so components stay unchanged.
+- SongMatch UI only talks to `MusicDataSource` in src/lib/songmatch/data-source.ts; it is backed by the live Deezer catalog via server functions in catalog.functions.ts (Deezer calls live in deezer.server.ts) so components never call external APIs directly.
 - Product name lives only in src/lib/songmatch/brand.ts so it can be renamed in one place.
-- Preview playback lives in src/lib/songmatch/player.ts (single global audio, one preview at a time); previews and streaming links resolve via MusicDataSource so real APIs can replace the demo tones/search links. Sample data must never be labelled "verified".
+- Preview playback lives in src/lib/songmatch/player.ts (single global audio, one preview at a time); previews and streaming links resolve via MusicDataSource. The app has no fake or sample songs; unknown details are shown as unknown, never invented.

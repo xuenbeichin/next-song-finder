@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from "react";
-import { Search, Shuffle } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Loader2, Search, Shuffle } from "lucide-react";
 import { dataSource } from "@/lib/songmatch/data-source";
 import type { Track } from "@/lib/songmatch/types";
 import { AlbumArt } from "./AlbumArt";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   onSelect: (t: Track) => void;
-  onNotFound: (query: string, close: Track[]) => void;
+  onNotFound: (query: string) => void;
   onSurprise: () => void;
 }
 
@@ -16,7 +16,22 @@ export function SearchBox({ onSelect, onNotFound, onSurprise }: Props) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = useId();
-  const results = useMemo(() => dataSource.searchTracks(q), [q]);
+  const [results, setResults] = useState<Track[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const term = q.trim();
+    if (!term) { setResults([]); setBusy(false); return; }
+    let live = true;
+    setBusy(true);
+    const h = setTimeout(() => {
+      dataSource.searchTracks(term).then(
+        (r) => { if (live) { setResults(r); setFailed(false); setBusy(false); } },
+        () => { if (live) { setResults([]); setFailed(true); setBusy(false); } },
+      );
+    }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [q]);
   const show = open && q.trim().length > 0;
 
   const pick = (t: Track) => {
@@ -25,7 +40,7 @@ export function SearchBox({ onSelect, onNotFound, onSurprise }: Props) {
     setOpen(false);
   };
   const submit = () => {
-    if (!q.trim()) return;
+    if (!q.trim() || busy) return;
     const exact = results.find((r) => {
       const n = q.trim().toLowerCase();
       return r.title.toLowerCase() === n || `${r.title} ${r.artist}`.toLowerCase() === n;
@@ -33,7 +48,7 @@ export function SearchBox({ onSelect, onNotFound, onSurprise }: Props) {
     if (exact || results.length === 1) return pick((exact ?? results[0])!);
     if (results.length && open) return pick((results[active] ?? results[0])!);
     setOpen(false);
-    onNotFound(q.trim(), dataSource.closeMatches(q));
+    onNotFound(q.trim());
   };
 
   return (
@@ -75,8 +90,12 @@ export function SearchBox({ onSelect, onNotFound, onSurprise }: Props) {
       </div>
       {show && (
         <ul id={listId} role="listbox" className="fade-up absolute inset-x-0 top-[4.25rem] z-30 overflow-hidden rounded-2xl border border-border bg-popover p-1.5 shadow-2xl">
-          {results.length === 0 ? (
-            <li className="px-3 py-3 text-sm text-muted-foreground">No sample tracks match yet — press Match for close suggestions.</li>
+          {busy && results.length === 0 ? (
+            <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Searching…</li>
+          ) : failed ? (
+            <li className="px-3 py-3 text-sm text-muted-foreground">Search is unavailable right now. Please try again.</li>
+          ) : results.length === 0 ? (
+            <li className="px-3 py-3 text-sm text-muted-foreground">No songs found. Check the spelling or try the artist name.</li>
           ) : (
             results.map((t, i) => (
               <li key={t.id} role="option" aria-selected={i === active}>

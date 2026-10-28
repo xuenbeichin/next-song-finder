@@ -11,10 +11,9 @@ export interface PlayerState {
   time: number;
   duration: number;
   seekable: boolean;
-  demo: boolean;
 }
 
-const initial: PlayerState = { track: null, status: "stopped", time: 0, duration: PREVIEW_SECONDS, seekable: false, demo: false };
+const initial: PlayerState = { track: null, status: "stopped", time: 0, duration: PREVIEW_SECONDS, seekable: false };
 let state = initial;
 let audio: HTMLAudioElement | null = null;
 let token = 0;
@@ -36,7 +35,7 @@ function finish() {
 export async function play(track: Track) {
   const my = ++token;
   release();
-  set({ track, status: "loading", time: 0, duration: PREVIEW_SECONDS, seekable: false, demo: false });
+  set({ track, status: "loading", time: 0, duration: PREVIEW_SECONDS, seekable: false });
   const src = await dataSource.resolvePreview(track).catch(() => null);
   if (my !== token) return;
   if (!src) { set({ status: "unavailable" }); return; }
@@ -49,7 +48,6 @@ export async function play(track: Track) {
   };
   a.onended = finish;
   a.onerror = () => { if (my === token) { release(); set({ status: "unavailable", time: 0 }); } };
-  set({ demo: src.demo });
   try {
     await a.play();
     if (my === token) set({ status: "playing" });

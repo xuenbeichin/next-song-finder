@@ -2,10 +2,9 @@ import { useState } from "react";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { ALL_ARTISTS, ALL_GENRES, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
 import { DEFAULT_WEIGHTS } from "@/lib/songmatch/store";
 import { popularityTier } from "@/lib/songmatch/similarity";
-import { DIMENSIONS, DIMENSION_HINTS, DIMENSION_LABELS, type Filters, type Weights } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_HINTS, DIMENSION_LABELS, type Filters, type Weights, YEAR_BOUNDS } from "@/lib/songmatch/types";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -14,6 +13,8 @@ interface Props {
   weights: Weights;
   setWeights: (w: Weights | ((w: Weights) => Weights)) => void;
   referenceArtist: string;
+  artists: string[];
+  genres: string[];
   onReset: () => void;
 }
 
@@ -47,7 +48,7 @@ const Section = ({ title, hint, children }: { title: string; hint?: string; chil
   </section>
 );
 
-export function FiltersPanel({ filters: f, setFilters, weights, setWeights, referenceArtist, onReset }: Props) {
+export function FiltersPanel({ filters: f, setFilters, weights, setWeights, referenceArtist, onReset, artists: ALL_ARTISTS, genres: ALL_GENRES }: Props) {
   const [artistQ, setArtistQ] = useState("");
   const set = (patch: Partial<Filters>) => setFilters((p) => ({ ...p, ...patch }));
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
@@ -120,6 +121,7 @@ export function FiltersPanel({ filters: f, setFilters, weights, setWeights, refe
 
       <Section title="Genre">
         <div className="flex flex-wrap gap-1.5">
+          {ALL_GENRES.length === 0 && <p className="text-xs text-muted-foreground">No genre labels for these songs.</p>}
           {ALL_GENRES.map((g) => (
             <Chip key={g} on={f.genres.includes(g)} onClick={() => set({ genres: toggle(f.genres, g) })}>{g}</Chip>
           ))}
