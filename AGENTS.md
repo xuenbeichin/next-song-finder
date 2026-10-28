@@ -13,4 +13,5 @@
 - Product name lives only in src/lib/songmatch/brand.ts so it can be renamed in one place.
 - Preview playback lives in src/lib/songmatch/player.ts (single global audio, one preview at a time); previews and streaming links resolve via MusicDataSource. The app has no fake or sample songs; unknown details are shown as unknown, never invented.
 - Lyrics (LRCLIB) and instrument credits (MusicBrainz, 1 req/s) are fetched server-side in open-data.server.ts; only theme/mood labels leave the server, never lyric text, to respect lyric copyright.
-- Similarity is song-to-song across Theme, Genre and Musical composition only; artist links (related artists, playlists) are used to find candidates, never to score them.
+- Similarity is song-to-song across Theme, Genre and Musical composition only; artist links (related artists, playlists) are used to find candidates, never to score them. The "More from this artist" row reuses the same scoring with no artist boost.
+- Previews come from Deezer first; only when Deezer has none, apple.server.ts looks up the exact same song/artist on Apple's iTunes Search API, and `previewSource` names the provider in the UI.

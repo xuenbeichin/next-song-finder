@@ -188,6 +188,12 @@ function Discover() {
   const applyRanking = () => setOrder(live.map((r) => r.track.id));
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
+  // Same-artist songs get their own row; scored with the same math as everything else (no artist boost).
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreFromArtist = useMemo(
+    () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
+    [candidates, reference, chordMap, weights],
+  );
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => t.genres), ...onlineGenres, ...filters.genres])).sort(),
     [candidates, onlineGenres, filters.genres],
@@ -353,6 +359,27 @@ function Discover() {
               </div>
             )}
 
+            {reference && moreFromArtist.length > 0 && (
+              <div className="mb-4 rounded-2xl border border-border bg-card/60">
+                <button
+                  type="button"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((o) => !o)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-semibold"
+                >
+                  <span>More from {reference.artist} <span className="font-normal text-muted-foreground">({moreFromArtist.length})</span></span>
+                  <span className="text-xs font-normal text-primary">{moreOpen ? "Hide" : "Show"}</span>
+                </button>
+                {moreOpen && (
+                  <div className="fade-up border-t border-border px-3 pb-3 pt-3">
+                    <p className="mb-3 px-1 text-xs text-muted-foreground">Scored the same way as every other song — being by the same artist adds no points.</p>
+                    <ol className="space-y-3">
+                      {moreFromArtist.map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === `more-${r.track.id}`} onToggle={() => setOpenId((o) => (o === `more-${r.track.id}` ? null : `more-${r.track.id}`))} />)}
+                    </ol>
+                  </div>
+                )}
+              </div>
+            )}
             {error ? (
               <Empty icon={<AlertTriangle className="h-6 w-6" />} title="Recommendations didn't load" body="Something went wrong fetching matches.">
                 <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
