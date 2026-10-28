@@ -1,6 +1,6 @@
 import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, Users } from "lucide-react";
 import { toast } from "sonner";
-import { DIMENSIONS, DIMENSION_LABELS, type Recommendation, type StreamingLinks } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_LABELS, type Recommendation, type StreamingLinks, type Track } from "@/lib/songmatch/types";
 import { popularityTier } from "@/lib/songmatch/similarity";
 import { useSaved } from "@/lib/songmatch/store";
 import { ArtPreviewButton } from "./ArtPreviewButton";
@@ -19,9 +19,11 @@ export function ScoreBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function SaveButton({ id, title }: { id: string; title: string }) {
+export function SaveButton({ track }: { track: Track }) {
   const [saved, setSaved] = useSaved();
-  const on = saved.includes(id);
+  const id = track.id;
+  const title = `${track.title} — ${track.artist}`;
+  const on = saved.some((t) => t.id === id);
   return (
     <button
       type="button"
@@ -29,7 +31,7 @@ export function SaveButton({ id, title }: { id: string; title: string }) {
       aria-label={on ? `Remove ${title} from saved` : `Save ${title}`}
       onClick={(e) => {
         e.stopPropagation();
-        setSaved((s) => (on ? s.filter((x) => x !== id) : [...s, id]));
+        setSaved((s) => (on ? s.filter((x) => x.id !== id) : [...s, track]));
         toast(on ? "Removed from Saved" : "Saved to your shortlist", { description: title });
       }}
       className={cn(
@@ -42,7 +44,8 @@ export function SaveButton({ id, title }: { id: string; title: string }) {
   );
 }
 
-const SERVICES: { key: keyof Omit<StreamingLinks, "isSearch">; label: string }[] = [
+const SERVICES: { key: keyof StreamingLinks; label: string }[] = [
+  { key: "deezer", label: "Open in Deezer" },
   { key: "spotify", label: "Open in Spotify" },
   { key: "youtube", label: "Open on YouTube" },
   { key: "appleMusic", label: "Open in Apple Music" },
@@ -67,7 +70,7 @@ export function ListenLinks({ links }: { links?: StreamingLinks | undefined }) {
           </a>
         ))}
       </div>
-      {links?.isSearch && <p className="mt-1 text-[11px] text-muted-foreground">Demo: these open a search on each service, not a confirmed track page.</p>}
+      {links?.spotify && <p className="mt-1 text-[11px] text-muted-foreground">Deezer opens the exact song. Spotify, YouTube and Apple Music open a search for it.</p>}
     </div>
   );
 }
@@ -101,7 +104,7 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
             </div>
             <div className="text-right">
               <div className="font-display text-xl font-bold tabular-nums text-primary sm:text-2xl">{rec.overall}%</div>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground">sample match</div>
+              <div className="text-[11px] uppercase tracking-wider text-muted-foreground">match</div>
             </div>
           </div>
           <p className="mt-2 text-sm text-foreground/85">{rec.explanation}</p>
@@ -117,7 +120,7 @@ export function ResultCard({ rec, rank, open, onToggle }: { rec: Recommendation;
             <ChevronDown className={cn("ml-auto h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
           </div>
         </button>
-        <SaveButton id={t.id} title={`${t.title} — ${t.artist}`} />
+        <SaveButton track={t} />
       </div>
       {open && (
         <div id={panelId} className="fade-up mt-3 space-y-3 rounded-xl bg-background/50 p-3 sm:ml-[6.5rem]">
