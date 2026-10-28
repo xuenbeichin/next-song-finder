@@ -179,8 +179,8 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
   ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
-  themed.forEach((t) => { if (list.length < related_n + 40) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 70), 6, (t) => enrich(t));
+  themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
+  return pool(list.slice(0, 80), 6, (t) => enrich(t));
 }
 
 export async function genreList(): Promise<string[]> {
