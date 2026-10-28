@@ -24,7 +24,7 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
 let lrcActive = 0;
 const lrcQueue: (() => void)[] = [];
 async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (lrcActive >= 4) await new Promise<void>((r) => lrcQueue.push(r));
+  if (lrcActive >= 2) await new Promise<void>((r) => lrcQueue.push(r));
   lrcActive++;
   try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
 }
@@ -32,11 +32,11 @@ async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
 async function lrc(url: string): Promise<Response> {
   for (let i = 0; ; i++) {
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15000) });
-    if (res.ok || res.status === 404 || i >= 2) {
+    if (res.ok || res.status === 404 || i >= 4) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
       return res;
     }
-    await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
 }
 
