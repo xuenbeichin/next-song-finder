@@ -16,7 +16,7 @@ import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
 import type { TimbreInfo } from "@/lib/songmatch/timbre";
 import { moodLabel } from "@/lib/songmatch/lyric-themes";
-import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
+import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type StyleTags, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): { ref?: string } => (typeof s["ref"] === "string" || typeof s["ref"] === "number" ? { ref: String(s["ref"]) } : {}),
@@ -317,7 +317,7 @@ function Discover() {
           <details className="mt-4 rounded-xl px-3 text-xs">
             <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">Where does this come from?</summary>
             <div className="space-y-2 py-2">
-              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Themes and mood come from lyrics in LRCLIB (an open lyrics database), read by matching theme words — not by listening. Verified instrument credits come from MusicBrainz; when a recording has none, your browser scans its preview for a rough acoustic profile, labeled as an estimate and never used in scores. {CHORD_BASIS} Hooktheory isn't used: its public API can only list songs that use a given progression, not look up the chords of a searched song.</p>
+              <p className="text-muted-foreground">Songs, covers, previews, broad genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Themes and mood come from lyrics in LRCLIB (an open lyrics database), read by matching theme words — not by listening. Genre scores add MusicBrainz community style tags (unofficial, added by listeners) to Deezer's broad genre; sharing only a broad label like Pop is capped at 50%. Verified instrument credits come from MusicBrainz; when a recording has none, your browser scans its preview for a rough acoustic profile, labeled as an estimate and never used in scores. {CHORD_BASIS} Hooktheory isn't used: its public API can only list songs that use a given progression, not look up the chords of a searched song.</p>
               <div>
                 <p className="font-semibold text-foreground">Known chord loops we label</p>
                 <ul className="mt-1 space-y-0.5 text-muted-foreground">
