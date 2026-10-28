@@ -18,7 +18,7 @@ function slot(): Promise<void> {
 async function get(path: string, attempt = 0): Promise<J | null> {
   await slot();
   try {
-    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
+    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json", "Accept-Language": "en" } });
     if (!res.ok) {
       console.error(`Catalog request failed [${res.status}] ${path}`);
       return null;
