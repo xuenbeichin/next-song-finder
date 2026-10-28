@@ -13,7 +13,7 @@ import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
 import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useSaved, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
-import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
+import { type ChordInfo } from "@/lib/songmatch/chords";
 import type { TimbreInfo } from "@/lib/songmatch/timbre";
 import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type StyleTags, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
@@ -325,7 +325,6 @@ function Discover() {
                   : reference.lyrics?.status === "instrumental" ? "Instrumental — no lyrics" : "Lyrics not found in the open lyrics database, so theme matching is off for this song."}
               </p>
               <div className="mt-1"><Instruments track={reference} compact /></div>
-              <ChordLine info={chordMap[reference.id]} hasPreview={!!reference.previewUrl} />
             </div>
             <SaveButton track={reference} />
           </div>
@@ -377,7 +376,7 @@ function Discover() {
             )}
             {reordered && (
               <div className="fade-up mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs" role="status">
-                <span className="mr-auto">New theme and chord scores are in — the best order has changed.</span>
+                <span className="mr-auto">New theme and sound scores are in — the best order has changed.</span>
                 <button type="button" onClick={applyRanking} className="rounded-full bg-primary px-3 py-1 font-bold text-primary-foreground">Update ranking</button>
               </div>
             )}
@@ -452,18 +451,6 @@ function Discover() {
         )}
       </div>
     </main>
-  );
-}
-
-function ChordLine({ info, hasPreview }: { info?: ChordInfo | undefined; hasPreview: boolean }) {
-  if (!hasPreview) return <p className="mt-1 text-xs text-muted-foreground">Chords: unknown — no preview to analyse.</p>;
-  if (!info) return <p className="mt-1 text-xs text-muted-foreground">Chords: estimating from the preview…</p>;
-  if (info.status !== "found") return <p className="mt-1 text-xs text-muted-foreground">Chords: couldn't be estimated clearly from the preview, so they're left out of matching.</p>;
-  return (
-    <p className="mt-1 text-xs text-muted-foreground">
-      Chords (estimated from preview): <span className="font-medium text-foreground">{mainLoop(info.numerals).join("–")}</span> in {info.key}
-      {" "}({mainLoop(info.chords).join(" ")}){info.pattern && <> · <span className="text-primary">{info.pattern}</span></>}
-    </p>
   );
 }
 
