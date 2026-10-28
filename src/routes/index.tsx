@@ -14,6 +14,7 @@ import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similar
 import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
+import type { TimbreInfo } from "@/lib/songmatch/timbre";
 import { moodLabel } from "@/lib/songmatch/lyric-themes";
 import { DIMENSIONS, DIMENSION_LABELS, type Filters, type SortKey, type Track, YEAR_BOUNDS } from "@/lib/songmatch/types";
 
