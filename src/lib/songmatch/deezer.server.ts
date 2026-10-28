@@ -140,11 +140,14 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   else if (genre) queries.add(`${genre} ${slowOrSad ? "ballads" : "classics"}`);
   extraGenres.slice(0, 3).forEach((g) => queries.add(`${g} ${word || "essentials"}`));
   const found = await pool([...queries], 3, async (q) => {
-    const r = await cached(`/search/playlist?q=${enc(q)}&limit=2`);
-    const pls = ((r?.["data"] ?? []) as J[]).slice(0, 2);
+    const r = await cached(`/search/playlist?q=${enc(q)}&limit=6`);
+    const all = (r?.["data"] ?? []) as J[];
+    // playlists titled exactly like the search come first
+    const exact = (pl: J) => String(pl["title"]).toLowerCase().trim() === q.toLowerCase();
+    const pls = [...all.filter(exact), ...all.filter((pl) => !exact(pl))].slice(0, 2);
     const lists = await pool(pls, 2, (pl) => cached(`/playlist/${pl["id"]}/tracks?limit=60`));
-    return lists.flatMap((l, k) => ((l?.["data"] ?? []) as J[]).map((t) => ({ ...toTrack(t), playlist: String(pls[k]!["title"]) })));
-  });
+    return lists.map((l, k) => ((l?.["data"] ?? []) as J[]).map((t) => ({ ...toTrack(t), playlist: String(pls[k]!["title"]) })));
+  }).then((x) => x.flat());
   // interleave so every query contributes
   const out: Track[] = [];
   const max = Math.max(0, ...found.map((f) => f.length));
@@ -159,7 +162,7 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
     cached(`/artist/${ref.artistId}/top?limit=6`),
     themePlaylistTracks(ref, extraGenres),
   ]);
-  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 14);
+  const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
   const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
   const list: Track[] = [];
@@ -172,8 +175,8 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
   ((own?.["data"] ?? []) as J[]).slice(0, 4).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
-  themed.forEach((t) => { if (list.length < related_n + 30) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 64), 6, enrich);
+  themed.forEach((t) => { if (list.length < related_n + 40) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
+  return pool(list.slice(0, 70), 6, enrich);
 }
 
 export async function genreList(): Promise<string[]> {

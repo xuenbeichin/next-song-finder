@@ -9,22 +9,45 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
   const key = `${title}|${artist}`.toLowerCase();
   let p = lyricCache.get(key);
   if (!p) {
-    p = fetchLyrics(title, artist, durationSec);
+    p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).catch(() => {
+      lyricCache.delete(key); // temporary failure: try again next time
+      return { status: "missing" } as LyricInfo;
+    });
     lyricCache.set(key, p);
     if (lyricCache.size > 3000) lyricCache.delete(lyricCache.keys().next().value as string);
   }
   return p;
 }
 
+// Keep a few LRCLIB requests in flight at most.
+let lrcActive = 0;
+const lrcQueue: (() => void)[] = [];
+async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (lrcActive >= 4) await new Promise<void>((r) => lrcQueue.push(r));
+  lrcActive++;
+  try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
+}
+
+async function lrc(url: string): Promise<Response> {
+  for (let i = 0; ; i++) {
+    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    if (res.ok || res.status === 404 || i >= 2) {
+      if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
+      return res;
+    }
+    await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+  }
+}
+
 async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo> {
   const q = new URLSearchParams({ track_name: title, artist_name: artist });
   if (durationSec) q.set("duration", String(durationSec));
-  try {
-    let res = await fetch(`https://lrclib.net/api/get?${q}`, { headers: { "User-Agent": UA } });
+  {
+    let res = await lrc(`https://lrclib.net/api/get?${q}`);
     let j: Record<string, unknown> | null = res.ok ? await res.json() : null;
     if (!j) {
       // fall back to a looser search
-      res = await fetch(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`, { headers: { "User-Agent": UA } });
+      res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
       const arr = res.ok ? ((await res.json()) as Record<string, unknown>[]) : [];
       j = arr.find((x) => typeof x["plainLyrics"] === "string" || x["instrumental"]) ?? null;
     }
@@ -34,9 +57,6 @@ async function fetchLyrics(title: string, artist: string, durationSec?: number):
     if (!text.trim()) return { status: "missing" };
     const r = readLyrics(text);
     return { status: "found", themes: r.themes, valence: r.valence, cues: r.cues };
-  } catch (e) {
-    console.error("Lyrics lookup failed", e);
-    return { status: "missing" };
   }
 }
 
