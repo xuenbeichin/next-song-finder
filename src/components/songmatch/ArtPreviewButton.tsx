@@ -26,7 +26,7 @@ export function ArtPreviewButton({ track, className }: { track: Track; className
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); toggle(track); }}
-      aria-label={playing ? `Pause demo preview of ${track.title}` : `Play 30-second demo preview of ${track.title}`}
+      aria-label={playing ? `Pause preview of ${track.title}` : `Play 30-second preview of ${track.title}`}
       aria-pressed={playing}
       className={cn("group/art relative shrink-0 overflow-hidden rounded-lg", className)}
     >
