@@ -1,3 +1,4 @@
+import type { ChordInfo } from "./chords";
 export const DIMENSIONS = ["theme", "genre", "composition"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
@@ -64,6 +65,8 @@ export interface Track {
   links: StreamingLinks;
   isrc?: string | undefined;
   lyrics?: LyricInfo | undefined;
+  /** Chords estimated from the 30s preview (browser analysis); undefined = not analysed yet. */
+  chords?: ChordInfo | undefined;
   /** Position in the reference artist's related-artist list (0 = closest); -1 = same artist. */
   relatedRank?: number | undefined;
   /** Public playlist this candidate was found in (theme/genre search). */

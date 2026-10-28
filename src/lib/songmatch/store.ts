@@ -44,6 +44,14 @@ function createStore<T>(key: string, initial: T) {
   };
 }
 
+export interface HistoryItem { id: string; title: string; artist: string; artworkUrl?: string | undefined; at: number }
+const historyStore = createStore<HistoryItem[]>("songmatch:history:v1", []);
+export const useHistory = () => useStore(historyStore);
+export function addHistory(t: Track) {
+  historyStore.set((h) => [{ id: t.id, title: t.title, artist: t.artist, artworkUrl: t.artworkUrl, at: Date.now() }, ...h.filter((x) => x.id !== t.id)].slice(0, 12));
+}
+export const clearHistory = () => historyStore.set([]);
+
 const savedStore = createStore<Track[]>("songmatch:saved:v2", []);
 const filtersStore = createStore<Filters>("songmatch:filters:v4", DEFAULT_FILTERS);
 const weightsStore = createStore<Weights>("songmatch:weights:v5", DEFAULT_WEIGHTS);
