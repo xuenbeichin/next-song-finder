@@ -1,4 +1,4 @@
-import { genreSimilarity } from "./genre-profile";
+import { displayGenres, genreSimilarity } from "./genre-profile";
 import {
   DIMENSIONS,
   DIMENSION_LABELS,
@@ -181,7 +181,7 @@ export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Re
     if (f.artistMode === "exclude-ref" && t.artistId === ref.artistId) return false;
     if (f.artistMode === "choose" && f.artists.length && !f.artists.includes(t.artist)) return false;
     if (t.popularity < f.popularity[0] || t.popularity > f.popularity[1]) return false;
-    if (f.genres.length && !t.genres.some((g) => f.genres.includes(g))) return false;
+    if (f.genres.length && ![...t.genres, ...displayGenres(t)].some((g) => f.genres.includes(g))) return false;
     if (t.year && (t.year < f.years[0] || t.year > f.years[1])) return false;
     return true;
   });
