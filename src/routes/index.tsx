@@ -7,7 +7,7 @@ import { AlbumArt } from "@/components/songmatch/AlbumArt";
 import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
 import { ConfidenceBadge, ConfidenceLegend } from "@/components/songmatch/ConfidenceBadge";
 import { FiltersPanel } from "@/components/songmatch/FiltersPanel";
-import { ListenLinks, ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
+import { ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { DEMO_REFERENCE_ID, YEAR_BOUNDS } from "@/lib/songmatch/catalog";
@@ -137,7 +137,6 @@ function Discover() {
                 <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
               </div>
             </div>
-            <div className="sm:hidden"><ListenLinks links={reference.links} /></div>
             <SaveButton id={reference.id} title={`${reference.title} — ${reference.artist}`} />
           </div>
           {dataSource.isSample && (
