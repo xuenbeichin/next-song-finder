@@ -20,7 +20,7 @@ export interface MusicDataSource {
   chart(): Promise<Track[]>;
   resolvePreview(track: Track): Promise<ResolvedPreview | null>;
   /** Instrument credits from MusicBrainz; null when not credited there. */
-  getInstruments(track: Track): Promise<string[] | null>;
+  getInstruments(track: Track): Promise<{ instruments: string[]; recordingId: string | null } | null>;
 }
 
 const trackCache = new Map<string, Track>();

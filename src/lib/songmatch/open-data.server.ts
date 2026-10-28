@@ -63,10 +63,11 @@ async function fetchLyrics(title: string, artist: string, durationSec?: number):
 
 // MusicBrainz asks for at most 1 request per second.
 let mbChain: Promise<unknown> = Promise.resolve();
-const mbCache = new Map<string, Promise<string[] | null>>();
+const mbCache = new Map<string, Promise<Credits | null>>();
+export type Credits = { instruments: string[]; recordingId: string | null };
 
 /** Instrument credits from MusicBrainz for a recording ISRC; null if not found. */
-export function instruments(isrc: string): Promise<string[] | null> {
+export function instruments(isrc: string): Promise<Credits | null> {
   let p = mbCache.get(isrc);
   if (!p) {
     p = (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100)))).then(() => fetchInstruments(isrc));
@@ -75,13 +76,13 @@ export function instruments(isrc: string): Promise<string[] | null> {
   return p;
 }
 
-async function fetchInstruments(isrc: string): Promise<string[] | null> {
+async function fetchInstruments(isrc: string): Promise<Credits | null> {
   try {
     const res = await fetch(`https://musicbrainz.org/ws/2/isrc/${encodeURIComponent(isrc)}?inc=artist-rels&fmt=json`, {
       headers: { "User-Agent": UA, Accept: "application/json" },
     });
     if (!res.ok) { if (res.status !== 404) mbCache.delete(isrc); return null; }
-    const j = (await res.json()) as { recordings?: { relations?: { type: string; attributes?: string[] }[] }[] };
+    const j = (await res.json()) as { recordings?: { id: string; relations?: { type: string; attributes?: string[] }[] }[] };
     const set = new Set<string>();
     for (const rec of j.recordings ?? []) {
       for (const rel of rec.relations ?? []) {
@@ -89,7 +90,8 @@ async function fetchInstruments(isrc: string): Promise<string[] | null> {
         if (rel.type === "vocal") set.add("vocals");
       }
     }
-    return [...set];
+    const recs = j.recordings ?? [];
+    return { instruments: [...set], recordingId: recs.length === 1 ? recs[0]!.id : null };
   } catch (e) {
     console.error("Instrument lookup failed", e);
     mbCache.delete(isrc);

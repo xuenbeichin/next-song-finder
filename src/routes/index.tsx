@@ -279,7 +279,7 @@ function Discover() {
           <details className="mt-4 rounded-xl px-3 text-xs">
             <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">Where does this come from?</summary>
             <div className="space-y-2 py-2">
-              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Themes and mood come from lyrics in LRCLIB (an open lyrics database), read by matching theme words — not by listening. Instrument credits come from MusicBrainz. {CHORD_BASIS} Hooktheory isn't used: its public API can only list songs that use a given progression, not look up the chords of a searched song.</p>
+              <p className="text-muted-foreground">Songs, covers, previews, genres, tempo and the "fans also play" artists come live from the Deezer music catalog. Themes and mood come from lyrics in LRCLIB (an open lyrics database), read by matching theme words — not by listening. Verified instrument credits come from MusicBrainz; when a recording has none, your browser scans its preview for a rough acoustic profile, labeled as an estimate and never used in scores. {CHORD_BASIS} Hooktheory isn't used: its public API can only list songs that use a given progression, not look up the chords of a searched song.</p>
               <div>
                 <p className="font-semibold text-foreground">Known chord loops we label</p>
                 <ul className="mt-1 space-y-0.5 text-muted-foreground">
