@@ -1,3 +1,4 @@
+import type { Credits } from "./open-data.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
@@ -30,7 +31,7 @@ export const getGenres = createServerFn({ method: "GET" }).handler(async (): Pro
 
 export const getInstruments = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ isrc: z.string().regex(/^[A-Z0-9]{12}$/i) }).parse(d))
-  .handler(async ({ data }): Promise<string[] | null> => instruments(data.isrc));
+  .handler(async ({ data }): Promise<Credits | null> => instruments(data.isrc));
 
 /** Theme/mood labels from lyrics for up to 10 songs (lyric text never leaves the server). */
 export const getLyricInfo = createServerFn({ method: "POST" })
