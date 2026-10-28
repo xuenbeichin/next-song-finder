@@ -16,4 +16,5 @@
 - Similarity is song-to-song across Theme, Genre and Musical composition only; artist links (related artists, playlists) are used to find candidates, never to score them. The "More from this artist" row reuses the same scoring with no artist boost.
 - Previews come from Deezer first; only when Deezer has none, apple.server.ts looks up the exact same song/artist on Apple's iTunes Search API, and `previewSource` names the provider in the UI.
 - Musical composition weighs preview-scanned sound texture (45%) and instruments (35%) over a broad tempo pocket (20%); chords add a little and loudness is only a tie-breaker, because overall sound matters more than exact key/BPM.
+- Preview-derived analysis (chords, sound texture) feeds scoring only and is never shown as its own labelled section in the UI; cards display instrument credits from sourced catalog data alone and stay silent when there are none.
 - Genre similarity is hierarchical (genre-profile.ts + genre-taxonomy.ts): Deezer genre is broad evidence capped at 50% alone; MusicBrainz community tags (track over artist) supply specific styles, labelled unofficial; no AI guessing from title/artist.
