@@ -141,7 +141,9 @@ function summarize(ref: Track, t: Track, scores: DimensionScores): string {
   const sorted = [...DIMENSIONS].sort((a, b) => scores[b] - scores[a]);
   const best = sorted[0] as Dimension;
   const worst = sorted[sorted.length - 1] as Dimension;
-  const about = t.lyrics?.status === "found" && t.lyrics.themes.length
+  const about = t.lyrics?.status === "found" && t.lyrics.about
+    ? `${t.lyrics.about.replace(/\.?$/, ".")} `
+    : t.lyrics?.status === "found" && t.lyrics.themes.length
     ? `About ${list(t.lyrics.themes.slice(0, 2).map((x) => x.toLowerCase()))}, ${moodLabel(t.lyrics.valence)}. `
     : t.lyrics?.status === "instrumental" ? "Instrumental. " : "";
   const prefix = about + (ref.artistId === t.artistId ? "Same artist. " : "");

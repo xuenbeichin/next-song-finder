@@ -84,9 +84,17 @@ const MOOD_FALLBACK: Pools & { neutral: string[] } = {
 
 const INSTRUMENTAL = ["you need to focus without words.", "words would only get in the way.", "you're painting, coding or daydreaming."];
 
+/** For songs without lyrics yet: based on the catalog tempo only. */
+const BY_TEMPO = {
+  slow: ["the night is quiet and so are you.", "you're watching headlights blur from the passenger seat.", "you want to slow the whole day down.", "the candles are lit and the phone is face-down."],
+  mid: ["you're walking somewhere with no rush to arrive.", "the afternoon needs a gentle push.", "you're cooking something that takes its time.", "the playlist needs a steady heartbeat."],
+  fast: ["your legs want to run before your brain agrees.", "the city is moving and you're keeping up.", "you need a jolt stronger than coffee.", "the car speakers deserve a workout."],
+  unknown: ["you're in the mood to discover something new.", "you've got headphones in and nowhere to be.", "you want a song you haven't worn out yet."],
+};
+
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-/** Picks a line, skipping ones already used (pass the same set across a list to avoid repeats). */
+/** Picks an unused line if possible; once a pool is used up, lines may repeat. */
 function pick(pool: string[], h: number, used?: Set<string>): string | null {
   for (let i = 0; i < pool.length; i++) {
     const line = pool[(h + i) % pool.length]!;
@@ -95,25 +103,27 @@ function pick(pool: string[], h: number, used?: Set<string>): string | null {
   return null;
 }
 
-/** Returns null when there's nothing to base a suggestion on. */
-export function listenWhen(t: Track, used?: Set<string>): string | null {
+/** Every song gets a line: lyrics first, otherwise its tempo. */
+export function listenWhen(t: Track, used?: Set<string>): string {
   const l = t.lyrics;
-  if (!l || l.status === "missing") return null;
   const h = hash(t.id);
-  if (l.status === "instrumental") {
-    const line = pick(INSTRUMENTAL, h, used);
-    return line ? `Listen when ${line}` : null;
-  }
-  const mood: "dark" | "bright" = l.valence < 0 ? "dark" : "bright";
-  const [a, b] = l.themes;
-  // Most specific first: theme pair, then main theme in this mood, then the other mood, then any mood.
   const pools: string[][] = [];
-  if (a && b) pools.push(PAIRS[[a, b].sort().join("|")] ?? []);
-  for (const th of [a, b]) if (th && LINES[th]) pools.push(LINES[th]![mood], LINES[th]![mood === "dark" ? "bright" : "dark"]);
-  pools.push(Math.abs(l.valence) <= 0.1 ? MOOD_FALLBACK.neutral : MOOD_FALLBACK[mood]);
-  for (const pool of pools) {
-    const line = pool.length ? pick(pool, h, used) : null;
+  if (l?.status === "instrumental") pools.push(INSTRUMENTAL);
+  else if (l?.status === "found" && (l.themes.length || l.valence)) {
+    const mood: "dark" | "bright" = l.valence < 0 ? "dark" : "bright";
+    const [a, b] = l.themes;
+    if (a && b) pools.push(PAIRS[[a, b].sort().join("|")] ?? []);
+    for (const th of [a, b]) if (th && LINES[th]) pools.push(LINES[th]![mood], LINES[th]![mood === "dark" ? "bright" : "dark"]);
+    pools.push(Math.abs(l.valence) <= 0.1 ? MOOD_FALLBACK.neutral : MOOD_FALLBACK[mood]);
+  }
+  const bpm = t.bpm ?? 0;
+  pools.push(BY_TEMPO[!bpm ? "unknown" : bpm < 90 ? "slow" : bpm < 125 ? "mid" : "fast"]);
+  const nonEmpty = pools.filter((p) => p.length);
+  for (const pool of nonEmpty) {
+    const line = pick(pool, h, used);
     if (line) return `Listen when ${line}`;
   }
-  return null;
+  // All fresh lines used: repeat the best-fitting one.
+  const best = nonEmpty[0]!;
+  return `Listen when ${best[h % best.length]}`;
 }

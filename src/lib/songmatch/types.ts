@@ -41,7 +41,7 @@ export interface StreamingLinks {
 }
 
 export type LyricInfo =
-  | { status: "found"; themes: string[]; valence: number; cues: Record<string, string[]> }
+  | { status: "found"; themes: string[]; valence: number; cues: Record<string, string[]>; about?: string | undefined; basis?: "ai" | undefined }
   | { status: "instrumental" }
   | { status: "missing" };
 

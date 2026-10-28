@@ -1,4 +1,5 @@
 import { readLyrics } from "./lyric-themes";
+import { aiReadLyrics } from "./ai-lyrics.server";
 import type { LyricInfo, StyleTags } from "./types";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
@@ -57,6 +58,9 @@ async function fetchLyrics(title: string, artist: string, durationSec?: number):
     const text = typeof j["plainLyrics"] === "string" ? (j["plainLyrics"] as string) : "";
     if (!text.trim()) return { status: "missing" };
     const r = readLyrics(text);
+    // AI reading handles any language and metaphors; word list is the fallback.
+    const ai = await aiReadLyrics(text, title, artist);
+    if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: r.cues, about: ai.about, basis: "ai" };
     return { status: "found", themes: r.themes, valence: r.valence, cues: r.cues };
   }
 }
