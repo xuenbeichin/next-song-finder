@@ -50,3 +50,7 @@ export const getStyleTags = createServerFn({ method: "POST" })
     const out = await Promise.all(data.items.map(async (i) => [i.id, await styleTags(i.isrc)] as const));
     return Object.fromEntries(out);
   });
+
+export const getInspiredBy = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ artistIds: z.array(z.string().regex(/^\d{1,15}$/)).min(1).max(30), exclude: z.array(z.string().max(20)).max(60) }).parse(d))
+  .handler(async ({ data }): Promise<Track | null> => dz.inspiredBy(data.artistIds, data.exclude));

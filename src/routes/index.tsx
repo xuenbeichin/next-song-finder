@@ -11,7 +11,7 @@ import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
-import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useWeights } from "@/lib/songmatch/store";
+import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useSaved, useWeights } from "@/lib/songmatch/store";
 import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { PATTERNS, mainLoop, type ChordInfo } from "@/lib/songmatch/chords";
 import type { TimbreInfo } from "@/lib/songmatch/timbre";
@@ -63,12 +63,14 @@ function Discover() {
   const [lyricsTotal, setLyricsTotal] = useState(0);
   const [loadingExtra, setLoadingExtra] = useState(false);
   const [history] = useHistory();
+  const [saved] = useSaved();
 
-  // Load the reference song: from the address, else today's #1 on the chart.
+  // Load the reference song from the address; new visitors start with just the search bar.
   useEffect(() => {
     let live = true;
     setRefError(false);
-    const p = ref ? dataSource.getTrack(ref) : dataSource.chart().then((c) => (c[0] ? dataSource.getTrack(c[0].id) : null));
+    if (!ref) { setReference(null); setCandidates(null); return; }
+    const p = dataSource.getTrack(ref);
     p.then(
       (t) => { if (!live) return; if (t) setReference(t); else setRefError(true); },
       () => live && setRefError(true),
@@ -194,7 +196,20 @@ function Discover() {
     setNotFound(null);
     navigate({ search: { ref: t.id } });
   };
+  // Surprise me: inspired by saved songs and recent searches; otherwise a currently popular song.
   const surprise = async () => {
+    const known = [...saved, ...history];
+    const exclude = Array.from(new Set([...known.map((t) => t.id), ...(reference ? [reference.id] : [])])).slice(0, 60);
+    const artistIds = Array.from(new Set([...saved.map((t) => t.artistId), ...(reference ? [reference.artistId] : [])].filter(Boolean)));
+    // recent searches store only the song id, so use their artists via the cached track lookup
+    for (const h of history.slice(0, 3)) {
+      const t = await dataSource.getTrack(h.id).catch(() => null);
+      if (t?.artistId) artistIds.push(t.artistId);
+    }
+    if (artistIds.length) {
+      const t = await dataSource.inspiredBy(Array.from(new Set(artistIds)).slice(0, 30), exclude).catch(() => null);
+      if (t) return select(t);
+    }
     const c = await dataSource.chart().catch(() => []);
     const pool = c.filter((t) => t.id !== reference?.id);
     const pick = pool[Math.floor(Math.random() * pool.length)];
@@ -281,7 +296,7 @@ function Discover() {
           <Empty icon={<AlertTriangle className="h-6 w-6" />} title="We couldn't load that song" body="The music catalog didn't respond, or the song no longer exists.">
             <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
           </Empty>
-        ) : !reference ? (
+        ) : !ref ? null : !reference ? (
           <div className="mb-8 flex gap-5 rounded-3xl border border-border bg-card p-6" aria-busy="true">
             <Skeleton className="h-32 w-32 rounded-2xl bg-muted" />
             <div className="flex-1 space-y-3 pt-2"><Skeleton className="h-3 w-24 bg-muted" /><Skeleton className="h-7 w-2/3 bg-muted" /><Skeleton className="h-4 w-1/3 bg-muted" /></div>

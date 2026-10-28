@@ -1,4 +1,4 @@
-import { getCatalogTrack, getChart, getGenres, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, searchCatalog } from "./catalog.functions";
+import { getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, searchCatalog } from "./catalog.functions";
 import type { LyricInfo, StyleTags, Track } from "./types";
 
 export interface ResolvedPreview {
@@ -20,6 +20,8 @@ export interface MusicDataSource {
   genres(): Promise<string[]>;
   /** Current top chart, used for the opening song and "Surprise me". */
   chart(): Promise<Track[]>;
+  /** A song from artists related to the given ones (Surprise me). */
+  inspiredBy(artistIds: string[], exclude: string[]): Promise<Track | null>;
   resolvePreview(track: Track): Promise<ResolvedPreview | null>;
   /** Instrument credits from MusicBrainz; null when not credited there. */
   getInstruments(track: Track): Promise<{ instruments: string[]; recordingId: string | null } | null>;
@@ -54,6 +56,7 @@ export const dataSource: MusicDataSource = {
   async getInstruments(track) {
     return track.isrc ? getInstruments({ data: { isrc: track.isrc } }) : null;
   },
+  inspiredBy: (artistIds, exclude) => getInspiredBy({ data: { artistIds, exclude } }),
   async resolvePreview(track) {
     return track.previewUrl ? { url: track.previewUrl } : null;
   },
