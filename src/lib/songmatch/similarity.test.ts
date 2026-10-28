@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFilters, categoryBreakdown, recommend, weightedScore } from "./similarity";
+import { applyFilters, categoryBreakdown, recommend, weightedScore , grooveScore } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
 
@@ -40,5 +40,21 @@ describe("similarity", () => {
     const a = recommend(ref, [mk({ id: "2", artistId: "10", relatedRank: -1 })], DEFAULT_WEIGHTS)[0]!;
     const b = recommend(ref, [mk({ id: "3", artistId: "99" })], DEFAULT_WEIGHTS)[0]!;
     expect(a.overall).toBe(b.overall);
+  });
+});
+
+describe("calibrated musical composition", () => {
+  const prof = (bass: number, harmonic: number) => ({ status: "found" as const, detected: [], profile: { bass, harmonic, bright: 0.4, perc: 0.5, tonal: 0.6 } });
+  it("treats tempos within 15 BPM as the same groove", () => {
+    expect(grooveScore(90, 94)).toBe(1);
+    expect(grooveScore(90, 102)).toBe(0.85);
+    expect(grooveScore(90, 115)).toBe(0.5);
+    expect(grooveScore(80, 160)).toBe(1);
+  });
+  it("matching texture outweighs a large loudness gap", () => {
+    const r = mk({ id: "r", bpm: 100, gain: -4, timbre: prof(0.8, 0.7) });
+    const quietSameSound = mk({ id: "a", bpm: 100, gain: -14, timbre: prof(0.8, 0.7) });
+    const loudDifferent = mk({ id: "b", bpm: 100, gain: -4, timbre: prof(0.1, 0.1) });
+    expect(categoryBreakdown(r, quietSameSound).scores.composition).toBeGreaterThan(categoryBreakdown(r, loudDifferent).scores.composition);
   });
 });
