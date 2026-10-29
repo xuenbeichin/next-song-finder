@@ -237,30 +237,18 @@ function Discover() {
     if (pick) select(pick);
   };
 
-  const live = useMemo(
-    () => (candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
-    [candidates, reference, chordMap, timbreMap, weights, filters],
+  // Scoring runs once everything is in (not on every partial update), which also keeps the page responsive while loading.
+  const results = useMemo(
+    () => (ready && candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
+    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights, filters],
   );
-  // Keep the list order steady while theme/chord scores arrive in the background.
-  // The order only changes when the user changes something, or asks for the update.
-  const [order, setOrder] = useState<string[] | null>(null);
-  const liveRef = useRef(live);
-  liveRef.current = live;
-  useEffect(() => { setOrder(liveRef.current.map((r) => r.track.id)); }, [reference?.id, loaded, weights, filters]);
-  const results = useMemo(() => {
-    if (!order) return live;
-    const pos = new Map(order.map((id, i) => [id, i]));
-    return [...live].sort((a, b) => (pos.get(a.track.id) ?? 1e6) - (pos.get(b.track.id) ?? 1e6));
-  }, [live, order]);
-  const reordered = !!order && results.some((r, i) => live[i]?.track.id !== r.track.id);
-  const applyRanking = () => setOrder(live.map((r) => r.track.id));
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
   // Same-artist songs get their own row; scored with the same math as everything else (no artist boost).
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFromArtist = useMemo(
-    () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
-    [candidates, reference, chordMap, timbreMap, weights],
+    () => (ready && candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
+    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights],
   );
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => displayGenres(withChords(t))), ...onlineGenres, ...filters.genres])).sort(),
