@@ -1,8 +1,8 @@
 /** Browser-only: downloads a song's 30s preview and estimates its chords. Call from effects/handlers only. */
 import { analyseSamples, type ChordInfo } from "./chords";
+import { decodePreview } from "./preview-audio";
 
 const KEY = "songmatch:chords:v1";
-const SR = 22050;
 let cache: Record<string, ChordInfo> | null = null;
 const inflight = new Map<string, Promise<ChordInfo>>();
 let running = 0;
@@ -22,23 +22,14 @@ function save(id: string, info: ChordInfo) {
 export const cachedChords = (id: string): ChordInfo | undefined => load()[id];
 
 async function run(previewUrl: string): Promise<ChordInfo> {
-  const res = await fetch(previewUrl);
-  if (!res.ok) return { status: "unavailable" };
-  const buf = await res.arrayBuffer();
-  const ctx = new OfflineAudioContext(1, SR, SR);
-  const audio = await ctx.decodeAudioData(buf);
-  const ch0 = audio.getChannelData(0);
-  const mono = new Float32Array(ch0.length);
-  for (let c = 0; c < audio.numberOfChannels; c++) {
-    const d = audio.getChannelData(c);
-    for (let i = 0; i < d.length; i++) mono[i] = mono[i]! + d[i]! / audio.numberOfChannels;
-  }
+  const d = await decodePreview(previewUrl);
+  if (!d) return { status: "unavailable" };
   // yield so the page stays responsive before the heavy part
   await new Promise((r) => setTimeout(r, 0));
-  return analyseSamples(mono, audio.sampleRate);
+  return analyseSamples(d.mono, d.sampleRate);
 }
 
-/** Two analyses at a time; results cached per track in this browser. */
+/** A few analyses at a time; results cached per track in this browser. */
 export function analyseChords(id: string, previewUrl?: string): Promise<ChordInfo> {
   const hit = load()[id];
   if (hit) return Promise.resolve(hit);
@@ -53,7 +44,7 @@ export function analyseChords(id: string, previewUrl?: string): Promise<ChordInf
         .then((info) => { save(id, info); inflight.delete(id); resolve(info); })
         .finally(() => { running--; queue.shift()?.(); });
     };
-    if (running < 2) go(); else queue.push(go);
+    if (running < 4) go(); else queue.push(go);
   });
   inflight.set(id, p);
   return p;

@@ -1,4 +1,5 @@
 /** Browser-only: scans a 30s preview locally for a rough acoustic profile. Audio never leaves the device. */
+import { decodePreview } from "./preview-audio";
 import { analyseTimbre, type TimbreInfo } from "./timbre";
 
 const KEY = "songmatch:timbre:v2";
@@ -14,20 +15,16 @@ function load() {
 let active = 0;
 const queue: (() => void)[] = [];
 async function run(url: string): Promise<TimbreInfo> {
-  if (active >= 2) await new Promise<void>((r) => queue.push(r));
+  if (active >= 4) await new Promise<void>((r) => queue.push(r));
   active++;
   try { return await scan(url); } finally { active--; queue.shift()?.(); }
 }
 
 async function scan(url: string): Promise<TimbreInfo> {
-  const res = await fetch(url);
-  if (!res.ok) return { status: "unavailable" };
-  const ctx = new OfflineAudioContext(1, 22050, 22050);
-  const audio = await ctx.decodeAudioData(await res.arrayBuffer());
-  const n = audio.numberOfChannels, mono = new Float32Array(audio.length);
-  for (let c = 0; c < n; c++) { const d = audio.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] = mono[i]! + d[i]! / n; }
+  const d = await decodePreview(url);
+  if (!d) return { status: "unavailable" };
   await new Promise((r) => setTimeout(r, 0));
-  return analyseTimbre(mono, audio.sampleRate);
+  return analyseTimbre(d.mono, d.sampleRate);
 }
 
 export function scanTimbre(id: string, previewUrl?: string): Promise<TimbreInfo> {
