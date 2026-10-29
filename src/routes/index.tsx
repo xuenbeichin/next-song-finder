@@ -468,3 +468,45 @@ function activeChips(f: Filters, refArtist: string, set: (fn: (f: Filters) => Fi
     out.push({ label: `${f.years[0]}–${f.years[1]}`, remove: () => set((p) => ({ ...p, years: [...YEAR_BOUNDS] })) });
   return out;
 }
+
+function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
+  return (
+    <div className="fade-up space-y-3" aria-busy="true">
+      <div
+        className="rounded-2xl border border-border bg-card p-5"
+        role="progressbar"
+        aria-label="Finding your matches"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${stage}, ${pct}%`}
+      >
+        <div className="mb-2.5 flex items-center justify-between gap-3 text-sm">
+          <span className="font-medium">{stage}…</span>
+          <span className="font-display font-bold tabular-nums text-primary">{pct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+        </div>
+        <p className="mt-2.5 text-xs text-muted-foreground">Your matches appear once every song is fully checked, so the ranking won't shift afterwards.</p>
+      </div>
+      <ul className="space-y-3 opacity-50" aria-hidden>
+        {Array.from({ length: 3 }).map((_, i) => (
+          <li key={i} className="flex gap-4 rounded-2xl border border-border bg-card p-4">
+            <Skeleton className="h-16 w-16 rounded-lg bg-muted" />
+            <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2 bg-muted" /><Skeleton className="h-3 w-1/3 bg-muted" /><Skeleton className="h-3 w-3/4 bg-muted" /></div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function chunk<T>(xs: T[], n: number): T[][] {
+  return Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+}
+
+async function runPool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]!); }));
+}
