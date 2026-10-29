@@ -114,7 +114,7 @@ type MbRec = { isrcs?: string[]; tags?: MbTag[]; "artist-credit"?: { artist?: { 
 const styleCache = new Map<string, StyleTags | null>();
 const artistTagCache = new Map<string, MbTag[]>();
 const mbWait = () => (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100))));
-const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const chunk = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 async function mbSearch<T>(path: string): Promise<T | null> {
   await mbWait();
