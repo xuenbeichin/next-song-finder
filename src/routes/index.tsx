@@ -344,7 +344,7 @@ function Discover() {
           <section aria-label="Similar songs">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto text-xl font-bold">
-                Similar songs {candidates && <span className="text-muted-foreground">({results.length})</span>}
+                Similar songs {ready && <span className="text-muted-foreground">({results.length})</span>}
               </h2>
               <label className="sr-only" htmlFor="sort">Sort by</label>
               <select
@@ -374,19 +374,8 @@ function Discover() {
               Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
-            {candidates && (lyricsDone < lyricsTotal || loadingExtra) && (
-              <p className="mb-3 flex items-center gap-2 text-xs text-primary" role="status">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-                {loadingExtra ? "Adding songs from your chosen genres… " : ""}
-                {lyricsDone < lyricsTotal && `Reading lyrics for theme matching… ${lyricsDone} of ${lyricsTotal}. `}
-                The list stays in place while scores fill in.
-              </p>
-            )}
-            {reordered && (
-              <div className="fade-up mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs" role="status">
-                <span className="mr-auto">New theme and sound scores are in — the best order has changed.</span>
-                <button type="button" onClick={applyRanking} className="rounded-full bg-primary px-3 py-1 font-bold text-primary-foreground">Update ranking</button>
-              </div>
+            {ready && timedOut && !progress.complete && (
+              <p className="mb-3 text-xs text-muted-foreground" role="status">A few songs took too long to check, so they're ranked with the details we have.</p>
             )}
 
             {chips.length > 0 && (
@@ -425,15 +414,8 @@ function Discover() {
               <Empty icon={<AlertTriangle className="h-6 w-6" />} title="Recommendations didn't load" body="Something went wrong fetching matches.">
                 <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
               </Empty>
-            ) : !candidates ? (
-              <ul className="space-y-3" aria-busy="true" aria-label="Loading recommendations">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <li key={i} className="flex gap-4 rounded-2xl border border-border bg-card p-4">
-                    <Skeleton className="h-16 w-16 rounded-lg bg-muted" />
-                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2 bg-muted" /><Skeleton className="h-3 w-1/3 bg-muted" /><Skeleton className="h-3 w-3/4 bg-muted" /></div>
-                  </li>
-                ))}
-              </ul>
+            ) : !ready ? (
+              <LoadingBar pct={progress.pct} stage={loadingExtra ? "Adding songs from your chosen genres" : progress.stage} />
             ) : results.length === 0 ? (
               <Empty icon={<SearchX className="h-6 w-6" />} title="No songs match these filters" body="Try widening the popularity or release range, or removing a genre.">
                 <button type="button" onClick={resetAll} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Reset filters</button>
@@ -443,7 +425,7 @@ function Discover() {
                 {results.slice(0, shown).map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === r.track.id} onToggle={() => setOpenId((o) => (o === r.track.id ? null : r.track.id))} />)}
               </ol>
             )}
-            {candidates && results.length > 0 && (
+            {ready && results.length > 0 && (
               <div className="mt-5 flex flex-col items-center gap-2">
                 <p className="text-xs text-muted-foreground" aria-live="polite">Showing {Math.min(shown, results.length)} of {results.length} songs</p>
                 {shown < results.length ? (
