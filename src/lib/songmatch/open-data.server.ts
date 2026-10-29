@@ -10,7 +10,8 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
   const key = `${title}|${artist}`.toLowerCase();
   let p = lyricCache.get(key);
   if (!p) {
-    p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).catch((e) => {
+    // Only the LRCLIB download is queued; the AI reading runs outside the queue so it never blocks other songs.
+    p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).then(readText).catch((e) => {
       console.error("Lyrics lookup failed", title, String(e));
       lyricCache.delete(key); // temporary failure: try again next time
       return { status: "missing" } as LyricInfo;
@@ -19,50 +20,54 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
     if (lyricCache.size > 3000) lyricCache.delete(lyricCache.keys().next().value as string);
   }
   return p;
+
+  async function readText(r: LyricInfo | string): Promise<LyricInfo> {
+    if (typeof r !== "string") return r;
+    const words = readLyrics(r);
+    // AI reading handles any language and metaphors; word list is the fallback.
+    const ai = await aiReadLyrics(r, title, artist);
+    if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: words.cues, about: ai.about, basis: "ai" };
+    return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
+  }
 }
 
 // Keep a few LRCLIB requests in flight at most.
 let lrcActive = 0;
 const lrcQueue: (() => void)[] = [];
 async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (lrcActive >= 2) await new Promise<void>((r) => lrcQueue.push(r));
+  if (lrcActive >= 5) await new Promise<void>((r) => lrcQueue.push(r));
   lrcActive++;
   try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
 }
 
 async function lrc(url: string): Promise<Response> {
   for (let i = 0; ; i++) {
-    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15000) });
-    if (res.ok || res.status === 404 || i >= 4) {
+    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) });
+    if (res.ok || res.status === 404 || i >= 3) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
       return res;
     }
-    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
   }
 }
 
-async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo> {
+/** Returns the plain lyric text, or a final status when there is none. */
+async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo | string> {
   const q = new URLSearchParams({ track_name: title, artist_name: artist });
   if (durationSec) q.set("duration", String(durationSec));
-  {
-    let res = await lrc(`https://lrclib.net/api/get?${q}`);
-    let j: Record<string, unknown> | null = res.ok ? await res.json() : null;
-    if (!j) {
-      // fall back to a looser search
-      res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
-      const arr = res.ok ? ((await res.json()) as Record<string, unknown>[]) : [];
-      j = arr.find((x) => typeof x["plainLyrics"] === "string" || x["instrumental"]) ?? null;
-    }
-    if (!j) return { status: "missing" };
-    if (j["instrumental"]) return { status: "instrumental" };
-    const text = typeof j["plainLyrics"] === "string" ? (j["plainLyrics"] as string) : "";
-    if (!text.trim()) return { status: "missing" };
-    const r = readLyrics(text);
-    // AI reading handles any language and metaphors; word list is the fallback.
-    const ai = await aiReadLyrics(text, title, artist);
-    if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: r.cues, about: ai.about, basis: "ai" };
-    return { status: "found", themes: r.themes, valence: r.valence, cues: r.cues };
+  let res = await lrc(`https://lrclib.net/api/get?${q}`);
+  let j: Record<string, unknown> | null = res.ok ? await res.json() : null;
+  if (!j) {
+    // fall back to a looser search
+    res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
+    const arr = res.ok ? ((await res.json()) as Record<string, unknown>[]) : [];
+    j = arr.find((x) => typeof x["plainLyrics"] === "string" || x["instrumental"]) ?? null;
   }
+  if (!j) return { status: "missing" };
+  if (j["instrumental"]) return { status: "instrumental" };
+  const text = typeof j["plainLyrics"] === "string" ? (j["plainLyrics"] as string) : "";
+  if (!text.trim()) return { status: "missing" };
+  return text;
 }
 
 // MusicBrainz asks for at most 1 request per second.
@@ -103,40 +108,62 @@ async function fetchInstruments(isrc: string): Promise<Credits | null> {
   }
 }
 
-const styleCache = new Map<string, Promise<StyleTags | null>>();
-/** MusicBrainz community tags for a recording (by ISRC) and its credited artists. */
-export function styleTags(isrc: string): Promise<StyleTags | null> {
-  let p = styleCache.get(isrc);
-  if (!p) {
-    p = (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100)))).then(() => fetchStyle(isrc));
-    styleCache.set(isrc, p);
-    if (styleCache.size > 3000) styleCache.delete(styleCache.keys().next().value as string);
-  }
-  return p;
-}
-
 type MbTag = { name: string; count: number };
-async function fetchStyle(isrc: string): Promise<StyleTags | null> {
+type MbRec = { isrcs?: string[]; tags?: MbTag[]; "artist-credit"?: { artist?: { id: string } }[] };
+
+const styleCache = new Map<string, StyleTags | null>();
+const artistTagCache = new Map<string, MbTag[]>();
+const mbWait = () => (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100))));
+const chunk = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+async function mbSearch<T>(path: string): Promise<T | null> {
+  await mbWait();
   try {
-    const res = await fetch(`https://musicbrainz.org/ws/2/isrc/${encodeURIComponent(isrc)}?inc=tags+artists&fmt=json`, {
-      headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) { if (res.status !== 404) styleCache.delete(isrc); return null; }
-    const j = (await res.json()) as { recordings?: { tags?: MbTag[]; "artist-credit"?: { artist?: { tags?: MbTag[] } }[] }[] };
-    const recs = j.recordings ?? [];
-    if (!recs.length) return null;
-    const merge = (lists: MbTag[][]) => {
-      const m = new Map<string, number>();
-      lists.flat().forEach((t) => m.set(t.name, Math.max(m.get(t.name) ?? 0, t.count)));
-      return [...m].filter(([, c]) => c > 0).map(([name, count]) => ({ name, count })).slice(0, 25);
-    };
-    return {
-      recording: merge(recs.map((r) => r.tags ?? [])),
-      artist: merge(recs[0]!["artist-credit"]?.map((c) => c.artist?.tags ?? []) ?? []),
-    };
+    const res = await fetch(`https://musicbrainz.org/ws/2/${path}`, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+    return res.ok ? ((await res.json()) as T) : null;
   } catch (e) {
-    console.error("Style tag lookup failed", e);
-    styleCache.delete(isrc);
+    console.error("Style tag lookup failed", String(e));
     return null;
   }
+}
+
+const merge = (lists: MbTag[][]) => {
+  const m = new Map<string, number>();
+  lists.flat().forEach((t) => m.set(t.name, Math.max(m.get(t.name) ?? 0, t.count)));
+  return [...m].filter(([, c]) => c > 0).map(([name, count]) => ({ name, count })).slice(0, 25);
+};
+
+/**
+ * MusicBrainz community tags for many recordings at once (by ISRC) plus their credited artists.
+ * Uses the search API so ~20 songs cost one request instead of one each (1 req/s limit).
+ */
+export async function styleTagsBatch(isrcList: string[]): Promise<Record<string, StyleTags | null>> {
+  const wanted = [...new Set(isrcList.map((i) => i.toUpperCase()))];
+  const todo = wanted.filter((i) => !styleCache.has(i));
+  const recsByIsrc = new Map<string, MbRec[]>();
+  const failed = new Set<string>();
+  await Promise.all(chunk(todo, 20).map(async (part) => {
+    const q = part.map((i) => `isrc:${i}`).join(" OR ");
+    const j = await mbSearch<{ recordings?: MbRec[] }>(`recording/?query=${encodeURIComponent(q)}&fmt=json&limit=100`);
+    if (!j) { part.forEach((i) => failed.add(i)); return; }
+    const set = new Set(part);
+    for (const r of j.recordings ?? []) for (const i of r.isrcs ?? []) if (set.has(i)) recsByIsrc.set(i, [...(recsByIsrc.get(i) ?? []), r]);
+  }));
+  // artist tags, also batched
+  const artistIds = [...new Set([...recsByIsrc.values()].flatMap((rs) => rs[0]?.["artist-credit"]?.map((c) => c.artist?.id ?? "") ?? []).filter((a) => a && !artistTagCache.has(a)))];
+  await Promise.all(chunk(artistIds, 20).map(async (part) => {
+    const j = await mbSearch<{ artists?: { id: string; tags?: MbTag[] }[] }>(`artist/?query=${encodeURIComponent(part.map((a) => `arid:${a}`).join(" OR "))}&fmt=json&limit=100`);
+    j?.artists?.forEach((a) => artistTagCache.set(a.id, a.tags ?? []));
+  }));
+  if (artistTagCache.size > 5000) artistTagCache.clear();
+  for (const i of todo) {
+    if (failed.has(i)) continue; // temporary failure: try again next time
+    const recs = recsByIsrc.get(i);
+    styleCache.set(i, recs?.length ? {
+      recording: merge(recs.map((r) => r.tags ?? [])),
+      artist: merge(recs[0]!["artist-credit"]?.map((c) => artistTagCache.get(c.artist?.id ?? "") ?? []) ?? []),
+    } : null);
+  }
+  if (styleCache.size > 5000) styleCache.delete(styleCache.keys().next().value as string);
+  return Object.fromEntries(wanted.map((i) => [i, styleCache.get(i) ?? null]));
 }

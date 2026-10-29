@@ -1,4 +1,4 @@
-import { getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, searchCatalog } from "./catalog.functions";
+import { enrichCandidates, getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, searchCatalog } from "./catalog.functions";
 import type { LyricInfo, StyleTags, Track } from "./types";
 
 export interface ResolvedPreview {
@@ -10,26 +10,44 @@ export interface MusicDataSource {
   readonly name: string;
   searchTracks(query: string): Promise<Track[]>;
   getTrack(id: string): Promise<Track | null>;
-  /** extraGenres pulls in more songs from those genres (theme-matched). */
+  /** Candidate songs with basic details only; pass them to enrich() for tempo, genres and more. extraGenres pulls in more songs from those genres. */
   getCandidates(ref: Track, extraGenres?: string[]): Promise<Track[]>;
+  /** Fills in tempo, loudness, year, genres and fallback previews (max 10 per call). */
+  enrich(tracks: Track[]): Promise<Track[]>;
   /** Theme/mood readings from lyrics, keyed by track id (max 10 per call). */
   lyrics(tracks: Track[]): Promise<Record<string, LyricInfo>>;
-  /** MusicBrainz community style tags keyed by track id (max 10, tracks need an ISRC). */
+  /** Community style tags keyed by track id (tracks need an ISRC; up to 100 per call). */
   styleTags(tracks: Track[]): Promise<Record<string, StyleTags | null>>;
   /** Full genre list from the catalog. */
   genres(): Promise<string[]>;
-  /** Current top chart, used for the opening song and "Surprise me". */
+  /** Current top chart, used for "Surprise me". */
   chart(): Promise<Track[]>;
   /** A song from artists related to the given ones (Surprise me). */
   inspiredBy(artistIds: string[], exclude: string[]): Promise<Track | null>;
   resolvePreview(track: Track): Promise<ResolvedPreview | null>;
-  /** Instrument credits from MusicBrainz; null when not credited there. */
+  /** Instrument credits; null when not credited. */
   getInstruments(track: Track): Promise<{ instruments: string[]; recordingId: string | null } | null>;
 }
 
 const trackCache = new Map<string, Track>();
 const remember = (ts: Track[]) => { ts.forEach((t) => trackCache.set(t.id, t)); return ts; };
 let chartP: Promise<Track[]> | null = null;
+
+// Lyric readings (labels only, never lyric text) are remembered in this browser so repeat searches are instant.
+const LYR_KEY = "songmatch:lyrics:v1";
+let lyrMem: Record<string, LyricInfo> | null = null;
+function lyrCache(): Record<string, LyricInfo> {
+  if (lyrMem) return lyrMem;
+  try { lyrMem = typeof localStorage === "undefined" ? {} : JSON.parse(localStorage.getItem(LYR_KEY) ?? "{}"); } catch { lyrMem = {}; }
+  return lyrMem!;
+}
+function saveLyrics(got: Record<string, LyricInfo>) {
+  const c = lyrCache();
+  Object.entries(got).forEach(([id, l]) => { if (l.status !== "missing") c[id] = l; });
+  const keys = Object.keys(c);
+  if (keys.length > 1500) keys.slice(0, keys.length - 1500).forEach((k) => delete c[k]);
+  try { localStorage.setItem(LYR_KEY, JSON.stringify(c)); } catch { /* full */ }
+}
 
 export const dataSource: MusicDataSource = {
   name: "Deezer",
@@ -41,14 +59,26 @@ export const dataSource: MusicDataSource = {
     if (t) trackCache.set(id, t);
     return t;
   },
-  getCandidates: (ref, genres = []) => getSimilarCandidates({ data: { ref, genres } }).then(remember),
+  getCandidates: (ref, genres = []) => getSimilarCandidates({ data: { ref, genres } }),
+  enrich: (ts) => {
+    const ok = ts.filter((t) => /^\d+$/.test(t.artistId));
+    return ok.length ? enrichCandidates({ data: { tracks: ok } }).then(remember) : Promise.resolve([]);
+  },
   genres: () => getGenres(),
   styleTags: async (ts) => {
     const items = ts.filter((t) => t.isrc).map((t) => ({ id: t.id, isrc: t.isrc! }));
     const got = items.length ? await getStyleTags({ data: { items } }) : {};
     return Object.fromEntries(ts.map((t) => [t.id, got[t.id] ?? null]));
   },
-  lyrics: (ts) => getLyricInfo({ data: { items: ts.map((t) => ({ id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec })) } }),
+  async lyrics(ts) {
+    const c = lyrCache();
+    const hit = Object.fromEntries(ts.filter((t) => c[t.id]).map((t) => [t.id, c[t.id]!]));
+    const miss = ts.filter((t) => !c[t.id]);
+    if (!miss.length) return hit;
+    const got = await getLyricInfo({ data: { items: miss.map((t) => ({ id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec })) } });
+    saveLyrics(got);
+    return { ...hit, ...got };
+  },
   chart() {
     chartP ??= getChart().then(remember).catch((e) => { chartP = null; throw e; });
     return chartP;

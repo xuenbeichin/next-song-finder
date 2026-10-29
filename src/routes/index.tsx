@@ -61,8 +61,8 @@ function Discover() {
   const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
-  const [lyricsDone, setLyricsDone] = useState(0);
-  const [lyricsTotal, setLyricsTotal] = useState(0);
+  const [enriched, setEnriched] = useState<Set<string>>(() => new Set());
+  const [timedOut, setTimedOut] = useState(false);
   const [loadingExtra, setLoadingExtra] = useState(false);
   const [history] = useHistory();
   const [saved] = useSaved();
@@ -80,15 +80,23 @@ function Discover() {
     return () => { live = false; };
   }, [ref, attempt]);
 
-  // Lyrics are read in small batches; theme scores fill in as they arrive.
-  const readLyrics = async (ts: Track[], live: () => boolean) => {
-    for (let i = 0; i < ts.length && live(); i += 10) {
-      const batch = ts.slice(i, i + 10).filter((t) => !t.lyrics);
-      const got = batch.length ? await dataSource.lyrics(batch).catch(() => ({} as Record<string, never>)) : {};
+  // Song details and lyrics are fetched in parallel batches as soon as the candidate list arrives.
+  const processTracks = (ts: Track[], live: () => boolean) => {
+    const batches = chunk(ts, 10);
+    void runPool(batches, 3, async (b) => {
+      const got = await dataSource.enrich(b).catch(() => [] as Track[]);
       if (!live()) return;
-      setCandidates((prev) => prev && prev.map((t) => (got[t.id] ? { ...t, lyrics: got[t.id] } : t)));
-      setLyricsDone((n) => n + batch.length);
-    }
+      const byId = new Map(got.map((t) => [t.id, t]));
+      setCandidates((prev) => prev && prev.map((t) => { const e = byId.get(t.id); return e ? { ...e, lyrics: t.lyrics ?? e.lyrics } : t; }));
+      setEnriched((s) => { const n = new Set(s); b.forEach((t) => n.add(t.id)); return n; });
+    });
+    void runPool(batches, 3, async (b) => {
+      const todo = b.filter((t) => !t.lyrics);
+      const got: Record<string, Track["lyrics"]> = todo.length ? await dataSource.lyrics(todo).catch(() => ({})) : {};
+      if (!live()) return;
+      const ids = new Set(todo.map((t) => t.id));
+      setCandidates((prev) => prev && prev.map((t) => (ids.has(t.id) && !t.lyrics ? { ...t, lyrics: got[t.id] ?? { status: "missing" } } : t)));
+    });
   };
 
   useEffect(() => {
@@ -96,15 +104,12 @@ function Discover() {
     let live = true;
     setCandidates(null);
     setError(false);
-    setLyricsDone(0);
-    setLyricsTotal(0);
+    setEnriched(new Set());
     dataSource.getCandidates(reference).then(
       (c) => {
         if (!live) return;
         setCandidates(c);
-        const todo = c.filter((t) => !t.lyrics);
-        setLyricsDone(0); setLyricsTotal(todo.length);
-        void readLyrics(todo, () => live);
+        processTracks(c, () => live);
       },
       () => live && setError(true),
     );
@@ -130,64 +135,78 @@ function Discover() {
           return [...prev, ...added];
         });
         setLoadingExtra(false);
-        queueMicrotask(() => {
-          const todo = added.filter((t) => !t.lyrics);
-          setLyricsTotal((n) => n + todo.length);
-          void readLyrics(todo, () => live);
-        });
+        queueMicrotask(() => processTracks(added, () => live));
       },
       () => live && setLoadingExtra(false),
     );
     return () => { live = false; };
   }, [reference?.id, extraKey, loaded]);
 
-  // Estimate chords from previews: the reference first, then candidates in list order.
+  // Chords and sound texture are scanned from previews (one shared download per song) once a song's details are in.
   const [chordMap, setChordMap] = useState<Record<string, ChordInfo>>({});
-  useEffect(() => {
-    if (!reference) return;
-    let live = true;
-    void import("@/lib/songmatch/chord-analyzer").then(({ analyseChords }) => {
-      const ts = [reference, ...(candidates ?? [])];
-      ts.forEach((t) => {
-        if (chordMap[t.id]) return;
-        void analyseChords(t.id, t.previewUrl).then((info) => live && setChordMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
-      });
-    });
-    return () => { live = false; };
-  }, [reference?.id, candidates?.length]);
-  // Scan sound texture from previews too; it feeds the Musical composition score.
   const [timbreMap, setTimbreMap] = useState<Record<string, TimbreInfo>>({});
+  const scanned = useRef(new Set<string>());
   useEffect(() => {
     if (!reference) return;
-    let live = true;
-    void import("@/lib/songmatch/timbre-analyzer").then(({ scanTimbre }) => {
-      [reference, ...(candidates ?? [])].forEach((t) => {
-        if (timbreMap[t.id]) return;
-        void scanTimbre(t.id, t.previewUrl).then((info) => live && setTimbreMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
+    const ts = [reference, ...(candidates ?? []).filter((t) => enriched.has(t.id))].filter((t) => !scanned.current.has(t.id));
+    if (!ts.length) return;
+    ts.forEach((t) => scanned.current.add(t.id));
+    void Promise.all([import("@/lib/songmatch/chord-analyzer"), import("@/lib/songmatch/timbre-analyzer")]).then(([{ analyseChords }, { scanTimbre }]) => {
+      ts.forEach((t) => {
+        void analyseChords(t.id, t.previewUrl).then((info) => setChordMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
+        void scanTimbre(t.id, t.previewUrl).then((info) => setTimbreMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
       });
     });
-    return () => { live = false; };
-  }, [reference?.id, candidates?.length]);
-  // Community style tags (MusicBrainz) sharpen genre scores; looked up in small batches, reference first.
+  }, [reference?.id, enriched.size]);
+  // Community style tags sharpen genre scores; requested ~20+ songs at a time (the server batches them further).
   const [styleMap, setStyleMap] = useState<Record<string, StyleTags | null>>({});
+  const styleAsked = useRef(new Set<string>());
   useEffect(() => {
     if (!reference) return;
-    let live = true;
-    const todo = [reference, ...(candidates ?? [])].filter((t) => t.isrc && !(t.id in styleMap));
-    void (async () => {
-      for (let i = 0; i < todo.length && live; i += 10) {
-        const got = await dataSource.styleTags(todo.slice(i, i + 10)).catch(() => null);
-        if (got && live) setStyleMap((m) => ({ ...got, ...m }));
-      }
-    })();
-    return () => { live = false; };
-  }, [reference?.id, candidates?.length]);
+    const ready = [reference, ...(candidates ?? []).filter((t) => enriched.has(t.id))];
+    const todo = ready.filter((t) => t.isrc && !(t.id in styleMap) && !styleAsked.current.has(t.id));
+    const allIn = !!candidates && candidates.every((t) => enriched.has(t.id));
+    if (!todo.length || (!todo.some((t) => t.id === reference.id) && todo.length < 20 && !allIn)) return;
+    todo.forEach((t) => styleAsked.current.add(t.id));
+    chunk(todo, 100).forEach((part) =>
+      dataSource.styleTags(part).then(
+        (got) => setStyleMap((m) => ({ ...got, ...m })),
+        () => setStyleMap((m) => ({ ...Object.fromEntries(part.map((t) => [t.id, null])), ...m })),
+      ),
+    );
+  }, [reference?.id, enriched.size, candidates?.length]);
   const withChords = (t: Track): Track => {
     const c = chordMap[t.id], tb = timbreMap[t.id];
     const st = t.id in styleMap ? { style: styleMap[t.id] } : {};
     return { ...t, ...st, ...(c ? { chords: c } : {}), ...(tb ? { timbre: tb } : {}) };
   };
   const refWithChords = reference ? withChords(reference) : null;
+
+  // Results stay hidden until every song is fully checked, so the ranking never shifts after it appears.
+  const progress = useMemo(() => {
+    if (!reference || !candidates) return { pct: 4, stage: "Finding similar songs" };
+    const all = [reference, ...candidates];
+    const n = all.length;
+    let enr = 0, lyr = 0, sty = 0, snd = 0;
+    for (const t of all) {
+      const isIn = t.id === reference.id || enriched.has(t.id);
+      if (isIn) enr++;
+      if (t.lyrics) lyr++;
+      if (isIn && (!t.isrc || t.id in styleMap)) sty++;
+      if (chordMap[t.id] && timbreMap[t.id]) snd++;
+    }
+    const done = enr + lyr + sty + snd, total = 4 * n;
+    const stage = enr < n ? "Looking up song details" : lyr < n ? "Reading lyrics for theme" : snd < n ? "Listening to previews" : sty < n ? "Checking styles" : "Ranking";
+    return { pct: Math.min(100, Math.round(10 + (90 * done) / total)), stage, complete: done === total };
+  }, [reference, candidates, enriched, styleMap, chordMap, timbreMap]);
+  // Safety net: never leave people waiting forever if one lookup stalls.
+  useEffect(() => {
+    setTimedOut(false);
+    if (!candidates) return;
+    const id = setTimeout(() => setTimedOut(true), 90000);
+    return () => clearTimeout(id);
+  }, [reference?.id, candidates?.length]);
+  const ready = !!candidates && !loadingExtra && (!!progress.complete || timedOut);
 
   useEffect(() => { if (reference) addHistory(reference); }, [reference?.id]);
 
@@ -218,30 +237,18 @@ function Discover() {
     if (pick) select(pick);
   };
 
-  const live = useMemo(
-    () => (candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
-    [candidates, reference, chordMap, timbreMap, weights, filters],
+  // Scoring runs once everything is in (not on every partial update), which also keeps the page responsive while loading.
+  const results = useMemo(
+    () => (ready && candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
+    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights, filters],
   );
-  // Keep the list order steady while theme/chord scores arrive in the background.
-  // The order only changes when the user changes something, or asks for the update.
-  const [order, setOrder] = useState<string[] | null>(null);
-  const liveRef = useRef(live);
-  liveRef.current = live;
-  useEffect(() => { setOrder(liveRef.current.map((r) => r.track.id)); }, [reference?.id, loaded, weights, filters]);
-  const results = useMemo(() => {
-    if (!order) return live;
-    const pos = new Map(order.map((id, i) => [id, i]));
-    return [...live].sort((a, b) => (pos.get(a.track.id) ?? 1e6) - (pos.get(b.track.id) ?? 1e6));
-  }, [live, order]);
-  const reordered = !!order && results.some((r, i) => live[i]?.track.id !== r.track.id);
-  const applyRanking = () => setOrder(live.map((r) => r.track.id));
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
   // Same-artist songs get their own row; scored with the same math as everything else (no artist boost).
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFromArtist = useMemo(
-    () => (candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
-    [candidates, reference, chordMap, timbreMap, weights],
+    () => (ready && candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
+    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights],
   );
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => displayGenres(withChords(t))), ...onlineGenres, ...filters.genres])).sort(),
@@ -337,7 +344,7 @@ function Discover() {
           <section aria-label="Similar songs">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto text-xl font-bold">
-                Similar songs {candidates && <span className="text-muted-foreground">({results.length})</span>}
+                Similar songs {ready && <span className="text-muted-foreground">({results.length})</span>}
               </h2>
               <label className="sr-only" htmlFor="sort">Sort by</label>
               <select
@@ -367,19 +374,8 @@ function Discover() {
               Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
-            {candidates && (lyricsDone < lyricsTotal || loadingExtra) && (
-              <p className="mb-3 flex items-center gap-2 text-xs text-primary" role="status">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-                {loadingExtra ? "Adding songs from your chosen genres… " : ""}
-                {lyricsDone < lyricsTotal && `Reading lyrics for theme matching… ${lyricsDone} of ${lyricsTotal}. `}
-                The list stays in place while scores fill in.
-              </p>
-            )}
-            {reordered && (
-              <div className="fade-up mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs" role="status">
-                <span className="mr-auto">New theme and sound scores are in — the best order has changed.</span>
-                <button type="button" onClick={applyRanking} className="rounded-full bg-primary px-3 py-1 font-bold text-primary-foreground">Update ranking</button>
-              </div>
+            {ready && timedOut && !progress.complete && (
+              <p className="mb-3 text-xs text-muted-foreground" role="status">A few songs took too long to check, so they're ranked with the details we have.</p>
             )}
 
             {chips.length > 0 && (
@@ -418,15 +414,8 @@ function Discover() {
               <Empty icon={<AlertTriangle className="h-6 w-6" />} title="Recommendations didn't load" body="Something went wrong fetching matches.">
                 <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Try again</button>
               </Empty>
-            ) : !candidates ? (
-              <ul className="space-y-3" aria-busy="true" aria-label="Loading recommendations">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <li key={i} className="flex gap-4 rounded-2xl border border-border bg-card p-4">
-                    <Skeleton className="h-16 w-16 rounded-lg bg-muted" />
-                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2 bg-muted" /><Skeleton className="h-3 w-1/3 bg-muted" /><Skeleton className="h-3 w-3/4 bg-muted" /></div>
-                  </li>
-                ))}
-              </ul>
+            ) : !ready ? (
+              <LoadingBar pct={progress.pct} stage={loadingExtra ? "Adding songs from your chosen genres" : progress.stage} />
             ) : results.length === 0 ? (
               <Empty icon={<SearchX className="h-6 w-6" />} title="No songs match these filters" body="Try widening the popularity or release range, or removing a genre.">
                 <button type="button" onClick={resetAll} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Reset filters</button>
@@ -436,7 +425,7 @@ function Discover() {
                 {results.slice(0, shown).map((r, i) => <ResultCard key={r.track.id} rec={r} rank={i + 1} open={openId === r.track.id} onToggle={() => setOpenId((o) => (o === r.track.id ? null : r.track.id))} />)}
               </ol>
             )}
-            {candidates && results.length > 0 && (
+            {ready && results.length > 0 && (
               <div className="mt-5 flex flex-col items-center gap-2">
                 <p className="text-xs text-muted-foreground" aria-live="polite">Showing {Math.min(shown, results.length)} of {results.length} songs</p>
                 {shown < results.length ? (
@@ -478,4 +467,46 @@ function activeChips(f: Filters, refArtist: string, set: (fn: (f: Filters) => Fi
   if (f.years[0] !== YEAR_BOUNDS[0] || f.years[1] !== YEAR_BOUNDS[1])
     out.push({ label: `${f.years[0]}–${f.years[1]}`, remove: () => set((p) => ({ ...p, years: [...YEAR_BOUNDS] })) });
   return out;
+}
+
+function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
+  return (
+    <div className="fade-up space-y-3" aria-busy="true">
+      <div
+        className="rounded-2xl border border-border bg-card p-5"
+        role="progressbar"
+        aria-label="Finding your matches"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${stage}, ${pct}%`}
+      >
+        <div className="mb-2.5 flex items-center justify-between gap-3 text-sm">
+          <span className="font-medium">{stage}…</span>
+          <span className="font-display font-bold tabular-nums text-primary">{pct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+        </div>
+        <p className="mt-2.5 text-xs text-muted-foreground">Your matches appear once every song is fully checked, so the ranking won't shift afterwards.</p>
+      </div>
+      <ul className="space-y-3 opacity-50" aria-hidden>
+        {Array.from({ length: 3 }).map((_, i) => (
+          <li key={i} className="flex gap-4 rounded-2xl border border-border bg-card p-4">
+            <Skeleton className="h-16 w-16 rounded-lg bg-muted" />
+            <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2 bg-muted" /><Skeleton className="h-3 w-1/3 bg-muted" /><Skeleton className="h-3 w-3/4 bg-muted" /></div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function chunk<T>(xs: T[], n: number): T[][] {
+  return Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+}
+
+async function runPool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]!); }));
 }

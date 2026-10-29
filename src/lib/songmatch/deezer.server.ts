@@ -165,8 +165,11 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   return out;
 }
 
-/** Candidates: the reference artist, artists their fans also play, and same-theme songs from public playlists. */
-export async function candidates(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
+/**
+ * Candidates: the reference artist, artists their fans also play, and same-theme songs from public playlists.
+ * Returned un-enriched so the browser can start lyrics and enrichment in parallel batches right away.
+ */
+export async function candidateList(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
   const [related, own, themed] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
     cached(`/artist/${ref.artistId}/top?limit=15`),
@@ -186,7 +189,12 @@ export async function candidates(ref: Track, extraGenres: string[] = []): Promis
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
   themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return pool(list.slice(0, 88), 6, (t) => enrich(t));
+  return list.slice(0, 88);
+}
+
+/** Tempo, loudness, year, genres and fallback preview for a batch of candidates. */
+export function enrichMany(ts: Track[]): Promise<Track[]> {
+  return pool(ts, 6, (t) => enrich(t));
 }
 
 export async function genreList(): Promise<string[]> {
