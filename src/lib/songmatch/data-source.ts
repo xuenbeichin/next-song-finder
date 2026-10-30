@@ -46,7 +46,7 @@ const remember = (ts: Track[]) => {
 let chartP: Promise<Track[]> | null = null;
 
 // Lyric readings (labels only, never lyric text) are remembered in this browser so repeat searches are instant.
-const LYR_KEY = "songmatch:lyrics:v1";
+const LYR_KEY = "songmatch:lyrics:v2";
 let lyrMem: Record<string, LyricInfo> | null = null;
 function lyrCache(): Record<string, LyricInfo> {
   if (lyrMem) return lyrMem;
@@ -61,7 +61,7 @@ function saveLyrics(got: Record<string, LyricInfo>) {
   try { localStorage.setItem(LYR_KEY, JSON.stringify(c)); } catch { /* full */ }
 }
 
-let scanQueue: { id: string; chords: ChordInfo; timbre: TimbreInfo }[] = [];
+const scanQueue: { id: string; chords: ChordInfo; timbre: TimbreInfo }[] = [];
 let scanTimer: ReturnType<typeof setTimeout> | null = null;
 function flushScans() {
   scanTimer = null;
