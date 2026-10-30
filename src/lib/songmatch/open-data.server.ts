@@ -35,7 +35,7 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
 let lrcActive = 0;
 const lrcQueue: (() => void)[] = [];
 async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (lrcActive >= 5) await new Promise<void>((r) => lrcQueue.push(r));
+  if (lrcActive >= 10) await new Promise<void>((r) => lrcQueue.push(r));
   lrcActive++;
   try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
 }
