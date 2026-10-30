@@ -35,20 +35,28 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
 let lrcActive = 0;
 const lrcQueue: (() => void)[] = [];
 async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (lrcActive >= 10) await new Promise<void>((r) => lrcQueue.push(r));
+  if (lrcActive >= 4) await new Promise<void>((r) => lrcQueue.push(r));
   lrcActive++;
   try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
 }
 
-// LRCLIB often answers a first-time lookup with a brief 503 and succeeds a moment later, so retry quickly.
-async function lrc(url: string, tries = 4): Promise<Response> {
+// When LRCLIB says "slow down" (429/503 with Retry-After), every lookup pauses together instead of piling on.
+let lrcPauseUntil = 0;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function lrc(url: string, tries = 5): Promise<Response> {
   for (let i = 0; ; i++) {
+    const wait = lrcPauseUntil - Date.now();
+    if (wait > 0) await sleep(wait);
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok || res.status === 404 || i >= tries - 1) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
       return res;
     }
-    await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    const after = Number(res.headers.get("retry-after"));
+    const ms = Number.isFinite(after) && after > 0 ? Math.min(after, 10) * 1000 : 500 * (i + 1);
+    if (res.status === 429) lrcPauseUntil = Math.max(lrcPauseUntil, Date.now() + ms);
+    await sleep(ms);
   }
 }
 
