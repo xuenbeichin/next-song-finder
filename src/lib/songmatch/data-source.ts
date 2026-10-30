@@ -54,7 +54,8 @@ export const dataSource: MusicDataSource = {
   searchTracks: (q) => searchCatalog({ data: { q } }).then(remember),
   async getTrack(id) {
     const c = trackCache.get(id);
-    if (c && c.genres.length) return c;
+    // Candidate entries are cached without lyrics; a reference needs them, so only reuse a full entry.
+    if (c && c.genres.length && c.lyrics) return c;
     const t = await getCatalogTrack({ data: { id } });
     if (t) trackCache.set(id, t);
     return t;
