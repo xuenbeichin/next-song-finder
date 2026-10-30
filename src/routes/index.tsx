@@ -10,11 +10,11 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Instruments, ResultCard, SaveButton } from "@/components/songmatch/ResultCard";
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
-import { dataSource } from "@/lib/songmatch/data-source";
+import { dataSource, type SongAnalysis } from "@/lib/songmatch/data-source";
+import { type Check, type PipelineState, fullyAnalysed, pipelineProgress, withRetries } from "@/lib/songmatch/analysis-status";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
 import { displayGenres } from "@/lib/songmatch/genre-profile";
 import { DEFAULT_FILTERS, addHistory, clearHistory, useFilters, useHistory, useSaved, useWeights } from "@/lib/songmatch/store";
-import { CHORD_BASIS } from "@/lib/songmatch/similarity";
 import { type ChordInfo } from "@/lib/songmatch/chords";
 import type { TimbreInfo } from "@/lib/songmatch/timbre";
 import { moodLabel } from "@/lib/songmatch/lyric-themes";
@@ -62,15 +62,18 @@ function Discover() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
   const [enriched, setEnriched] = useState<Set<string>>(() => new Set());
+  const [gaveUp, setGaveUp] = useState<Set<string>>(() => new Set());
   const [timedOut, setTimedOut] = useState(false);
   const [loadingExtra, setLoadingExtra] = useState(false);
   const [history] = useHistory();
   const [saved] = useSaved();
+  const giveUp = (ids: string[], check: Check) => ids.length && setGaveUp((s) => { const n = new Set(s); ids.forEach((id) => n.add(`${id}:${check}`)); return n; });
 
   // Load the reference song from the address; new visitors start with just the search bar.
   useEffect(() => {
     let live = true;
     setRefError(false);
+    setGaveUp(new Set());
     if (!ref) { setReference(null); setCandidates(null); return; }
     const p = dataSource.getTrack(ref);
     p.then(
@@ -80,41 +83,85 @@ function Discover() {
     return () => { live = false; };
   }, [ref, attempt]);
 
-  // Song details and lyrics are fetched in parallel batches as soon as the candidate list arrives.
+  // The reference's lyric reading drives theme matching and the theme playlists, so finish it before looking for candidates.
+  const refLyricsSettled = !!reference && (!!reference.lyrics || gaveUp.has(`${reference.id}:lyrics`));
+  useEffect(() => {
+    if (!reference || reference.lyrics) return;
+    let live = true;
+    void withRetries([reference], async ([t]) => {
+      const got = await dataSource.lyrics([t!]);
+      const l = got[t!.id];
+      if (!l) return [t!];
+      if (live) setReference((r) => (r && r.id === t!.id ? { ...r, lyrics: l } : r));
+      return [];
+    }, { live: () => live }).then((left) => live && giveUp(left.map((t) => t.id), "lyrics"));
+    return () => { live = false; };
+  }, [reference?.id, attempt]);
+
+  // Song details and lyrics are fetched in parallel batches; anything that fails is retried before giving up.
   const processTracks = (ts: Track[], live: () => boolean) => {
     const batches = chunk(ts, 5);
     void runPool(batches, 4, async (b) => {
-      const got = await dataSource.enrich(b).catch(() => [] as Track[]);
-      if (!live()) return;
-      const byId = new Map(got.map((t) => [t.id, t]));
-      setCandidates((prev) => prev && prev.map((t) => { const e = byId.get(t.id); return e ? { ...e, lyrics: t.lyrics ?? e.lyrics } : t; }));
-      setEnriched((s) => { const n = new Set(s); b.forEach((t) => n.add(t.id)); return n; });
+      const left = await withRetries(b, async (items) => {
+        const got = await dataSource.enrich(items);
+        if (!live()) return [];
+        const byId = new Map(got.map((t) => [t.id, t]));
+        setCandidates((prev) => prev && prev.map((t) => { const e = byId.get(t.id); return e ? { ...e, lyrics: t.lyrics ?? e.lyrics } : t; }));
+        setEnriched((s) => { const n = new Set(s); got.forEach((t) => n.add(t.id)); return n; });
+        return items.filter((t) => !byId.has(t.id));
+      }, { live });
+      if (live()) giveUp(left.map((t) => t.id), "details");
     });
     void runPool(batches, 6, async (b) => {
-      const todo = b.filter((t) => !t.lyrics);
-      const got: Record<string, Track["lyrics"]> = todo.length ? await dataSource.lyrics(todo).catch(() => ({})) : {};
-      if (!live()) return;
-      const ids = new Set(todo.map((t) => t.id));
-      setCandidates((prev) => prev && prev.map((t) => (ids.has(t.id) && !t.lyrics ? { ...t, lyrics: got[t.id] ?? { status: "missing" } } : t)));
+      const left = await withRetries(b.filter((t) => !t.lyrics), async (items) => {
+        const got = await dataSource.lyrics(items);
+        if (!live()) return [];
+        setCandidates((prev) => prev && prev.map((t) => (got[t.id] && !t.lyrics ? { ...t, lyrics: got[t.id] } : t)));
+        return items.filter((t) => !got[t.id]);
+      }, { live });
+      if (live()) giveUp(left.map((t) => t.id), "lyrics");
     });
   };
 
+  // Chords and sound texture come from preview scans; style tags from listener tags. Saved analysis is reused first.
+  const [chordMap, setChordMap] = useState<Record<string, ChordInfo>>({});
+  const [timbreMap, setTimbreMap] = useState<Record<string, TimbreInfo>>({});
+  const [styleMap, setStyleMap] = useState<Record<string, StyleTags | null>>({});
+  const scanned = useRef(new Set<string>());
+  const styleAsked = useRef(new Set<string>());
+
+  /** Pulls in analysis any visitor already finished, so only new work is done. */
+  const applySaved = async (ts: Track[]): Promise<Track[]> => {
+    const saved = await dataSource.analysis(ts.map((t) => t.id)).catch(() => ({} as Record<string, SongAnalysis>));
+    const chords: Record<string, ChordInfo> = {}, timbre: Record<string, TimbreInfo> = {}, style: Record<string, StyleTags | null> = {};
+    for (const [id, a] of Object.entries(saved)) {
+      if (a.chords && a.timbre) { chords[id] = a.chords; timbre[id] = a.timbre; scanned.current.add(id); }
+      if ("style" in a) { style[id] = a.style ?? null; styleAsked.current.add(id); }
+    }
+    setChordMap((m) => ({ ...chords, ...m }));
+    setTimbreMap((m) => ({ ...timbre, ...m }));
+    setStyleMap((m) => ({ ...style, ...m }));
+    return ts.map((t) => (!t.lyrics && saved[t.id]?.lyrics ? { ...t, lyrics: saved[t.id]!.lyrics } : t));
+  };
+
   useEffect(() => {
-    if (!reference) return;
+    if (!reference || !refLyricsSettled) return;
     let live = true;
     setCandidates(null);
     setError(false);
     setEnriched(new Set());
+    void applySaved([reference]);
     dataSource.getCandidates(reference).then(
-      (c) => {
+      async (c) => {
+        const withSaved = await applySaved(c);
         if (!live) return;
-        setCandidates(c);
-        processTracks(c, () => live);
+        setCandidates(withSaved);
+        processTracks(withSaved, () => live);
       },
       () => live && setError(true),
     );
     return () => { live = false; };
-  }, [reference?.id, attempt]);
+  }, [reference?.id, refLyricsSettled, attempt]);
 
   // Picking a genre also pulls in more same-theme songs from that genre — merged in place, no reload.
   const extraGenres = filters.genres.filter((g) => !reference?.genres.includes(g)).slice(0, 3).sort();
@@ -125,13 +172,14 @@ function Discover() {
     let live = true;
     setLoadingExtra(true);
     dataSource.getCandidates(reference, extraGenres).then(
-      (c) => {
+      async (c) => {
+        const fresh = await applySaved(c);
         if (!live) return;
         let added: Track[] = [];
         setCandidates((prev) => {
           if (!prev) return prev;
           const have = new Set(prev.map((t) => t.id));
-          added = c.filter((t) => !have.has(t.id));
+          added = fresh.filter((t) => !have.has(t.id));
           return [...prev, ...added];
         });
         setLoadingExtra(false);
@@ -142,10 +190,7 @@ function Discover() {
     return () => { live = false; };
   }, [reference?.id, extraKey, loaded]);
 
-  // Chords and sound texture are scanned from previews (one shared download per song) once a song's details are in.
-  const [chordMap, setChordMap] = useState<Record<string, ChordInfo>>({});
-  const [timbreMap, setTimbreMap] = useState<Record<string, TimbreInfo>>({});
-  const scanned = useRef(new Set<string>());
+  // Preview scans (one shared download per song) once a song's details are in; finished scans are shared for reuse.
   useEffect(() => {
     if (!reference) return;
     const ts = [reference, ...(candidates ?? []).filter((t) => enriched.has(t.id))].filter((t) => !scanned.current.has(t.id));
@@ -153,28 +198,36 @@ function Discover() {
     ts.forEach((t) => scanned.current.add(t.id));
     void Promise.all([import("@/lib/songmatch/chord-analyzer"), import("@/lib/songmatch/timbre-analyzer")]).then(([{ analyseChords }, { scanTimbre }]) => {
       ts.forEach((t) => {
-        void analyseChords(t.id, t.previewUrl).then((info) => setChordMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
-        void scanTimbre(t.id, t.previewUrl).then((info) => setTimbreMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })));
+        const c = analyseChords(t.id, t.previewUrl).then((info) => { setChordMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })); return info; });
+        const s = scanTimbre(t.id, t.previewUrl).then((info) => { setTimbreMap((m) => (m[t.id] ? m : { ...m, [t.id]: info })); return info; });
+        void Promise.all([c, s]).then(([ci, si]) => dataSource.shareScan(t.id, ci, si));
       });
     });
   }, [reference?.id, enriched.size]);
-  // Community style tags sharpen genre scores; requested ~20+ songs at a time (the server batches them further).
-  const [styleMap, setStyleMap] = useState<Record<string, StyleTags | null>>({});
-  const styleAsked = useRef(new Set<string>());
+
+  // Style tags ~20+ songs at a time (the server batches further); failed lookups are asked again a couple of times.
+  const askStyle = (part: Track[], round = 0) => {
+    dataSource.styleTags(part).then(
+      (got) => {
+        setStyleMap((m) => ({ ...got, ...m }));
+        const left = part.filter((t) => !(t.id in got));
+        if (!left.length) return;
+        if (round >= 2) return giveUp(left.map((t) => t.id), "style");
+        setTimeout(() => askStyle(left, round + 1), 3000 * (round + 1));
+      },
+      () => (round >= 2 ? giveUp(part.map((t) => t.id), "style") : setTimeout(() => askStyle(part, round + 1), 3000 * (round + 1))),
+    );
+  };
   useEffect(() => {
     if (!reference) return;
     const ready = [reference, ...(candidates ?? []).filter((t) => enriched.has(t.id))];
     const todo = ready.filter((t) => t.isrc && !(t.id in styleMap) && !styleAsked.current.has(t.id));
-    const allIn = !!candidates && candidates.every((t) => enriched.has(t.id));
+    const allIn = !!candidates && candidates.every((t) => enriched.has(t.id) || gaveUp.has(`${t.id}:details`));
     if (!todo.length || (!todo.some((t) => t.id === reference.id) && todo.length < 20 && !allIn)) return;
     todo.forEach((t) => styleAsked.current.add(t.id));
-    chunk(todo, 100).forEach((part) =>
-      dataSource.styleTags(part).then(
-        (got) => setStyleMap((m) => ({ ...got, ...m })),
-        () => setStyleMap((m) => ({ ...Object.fromEntries(part.map((t) => [t.id, null])), ...m })),
-      ),
-    );
-  }, [reference?.id, enriched.size, candidates?.length]);
+    chunk(todo, 100).forEach((part) => askStyle(part));
+  }, [reference?.id, enriched.size, candidates?.length, gaveUp.size]);
+
   const withChords = (t: Track): Track => {
     const c = chordMap[t.id], tb = timbreMap[t.id];
     const st = t.id in styleMap ? { style: styleMap[t.id] } : {};
@@ -183,22 +236,11 @@ function Discover() {
   const refWithChords = reference ? withChords(reference) : null;
 
   // Results stay hidden until every song is fully checked, so the ranking never shifts after it appears.
-  const progress = useMemo(() => {
-    if (!reference || !candidates) return { pct: 4, stage: "Finding similar songs" };
-    const all = [reference, ...candidates];
-    const n = all.length;
-    let enr = 0, lyr = 0, sty = 0, snd = 0;
-    for (const t of all) {
-      const isIn = t.id === reference.id || enriched.has(t.id);
-      if (isIn) enr++;
-      if (t.lyrics) lyr++;
-      if (isIn && (!t.isrc || t.id in styleMap)) sty++;
-      if (chordMap[t.id] && timbreMap[t.id]) snd++;
-    }
-    const done = enr + lyr + sty + snd, total = 4 * n;
-    const stage = enr < n ? "Looking up song details" : lyr < n ? "Reading lyrics for theme" : snd < n ? "Listening to previews" : sty < n ? "Checking styles" : "Ranking";
-    return { pct: Math.min(100, Math.round(10 + (90 * done) / total)), stage, complete: done === total };
-  }, [reference, candidates, enriched, styleMap, chordMap, timbreMap]);
+  const pipe: PipelineState = { enriched, styleMap, chordMap, timbreMap, gaveUp };
+  const progress = useMemo(
+    () => (reference && candidates ? pipelineProgress(reference, candidates, pipe) : { pct: 4, stage: refLyricsSettled ? "Finding similar songs" : "Reading lyrics for theme", settled: false, analysed: 0 }),
+    [reference, candidates, enriched, styleMap, chordMap, timbreMap, gaveUp, refLyricsSettled],
+  );
   // Safety net: never leave people waiting forever if one lookup stalls.
   useEffect(() => {
     setTimedOut(false);
@@ -206,7 +248,12 @@ function Discover() {
     const id = setTimeout(() => setTimedOut(true), 90000);
     return () => clearTimeout(id);
   }, [reference?.id, candidates?.length]);
-  const ready = !!candidates && !loadingExtra && (!!progress.complete || timedOut);
+  const ready = !!candidates && !loadingExtra && (progress.settled || timedOut);
+  // Only songs that finished every check are ranked; a song still missing checks is never ranked as if it were complete.
+  const rankable = useMemo(
+    () => (ready && candidates ? candidates.filter((t) => fullyAnalysed(t, pipe)).map(withChords) : []),
+    [ready, candidates, chordMap, timbreMap, styleMap, enriched, gaveUp],
+  );
 
   useEffect(() => { if (reference) addHistory(reference); }, [reference?.id]);
 
@@ -239,16 +286,16 @@ function Discover() {
 
   // Scoring runs once everything is in (not on every partial update), which also keeps the page responsive while loading.
   const results = useMemo(
-    () => (ready && candidates && refWithChords ? applyFilters(recommend(refWithChords, candidates.map(withChords), weights), filters, refWithChords) : []),
-    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights, filters],
+    () => (ready && refWithChords ? applyFilters(recommend(refWithChords, rankable, weights), filters, refWithChords) : []),
+    [ready, rankable, reference, weights, filters],
   );
   useEffect(() => setShown(PAGE), [reference?.id, filters]);
   const artists = useMemo(() => Array.from(new Set((candidates ?? []).map((t) => t.artist))).sort(), [candidates]);
   // Same-artist songs get their own row; scored with the same math as everything else (no artist boost).
   const [moreOpen, setMoreOpen] = useState(false);
   const moreFromArtist = useMemo(
-    () => (ready && candidates && refWithChords ? recommend(refWithChords, candidates.filter((t) => t.artistId === refWithChords.artistId).map(withChords), weights).sort((a, b) => b.overall - a.overall) : []),
-    [ready, candidates, reference, chordMap, timbreMap, styleMap, weights],
+    () => (ready && refWithChords ? recommend(refWithChords, rankable.filter((t) => t.artistId === refWithChords.artistId), weights).sort((a, b) => b.overall - a.overall) : []),
+    [ready, rankable, reference, weights],
   );
   const genres = useMemo(
     () => Array.from(new Set([...(candidates ?? []).flatMap((t) => displayGenres(withChords(t))), ...onlineGenres, ...filters.genres])).sort(),
@@ -329,11 +376,14 @@ function Discover() {
                 ) : null}
                 <span className="rounded-full border border-border px-2.5 py-0.5 text-muted-foreground">{popularityTier(reference.popularity)}</span>
               </div>
-              <p className="mt-2 text-xs text-muted-foreground">
-                {reference.lyrics?.status === "found"
-                  ? <>Lyrics: {reference.lyrics.themes.length ? reference.lyrics.themes.join(", ").toLowerCase() : "no clear theme"} · {moodLabel(reference.lyrics.valence)} mood</>
-                  : reference.lyrics?.status === "instrumental" ? "Instrumental — no lyrics" : "Lyrics not found for this song, so theme matching is off."}
-              </p>
+              {reference.lyrics?.status === "found" ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {reference.lyrics.about ? `${reference.lyrics.about.replace(/\.?$/, "")} · ` : reference.lyrics.themes.length ? `About ${reference.lyrics.themes.slice(0, 3).join(", ").toLowerCase()} · ` : ""}
+                  {moodLabel(reference.lyrics.valence)} mood
+                </p>
+              ) : reference.lyrics?.status === "instrumental" ? (
+                <p className="mt-2 text-xs text-muted-foreground">Instrumental</p>
+              ) : null}
               <div className="mt-1"><Instruments track={reference} compact /></div>
             </div>
             <SaveButton track={reference} />
@@ -374,9 +424,6 @@ function Discover() {
               Ranked by your priorities: {DIMENSIONS.filter((d) => weights[d] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 3).map((d) => DIMENSION_LABELS[d]).join(", ") || "all categories equally"}
               {filters.preferUnderground && " · boosting lesser-known artists"}
             </p>
-            {ready && timedOut && !progress.complete && (
-              <p className="mb-3 text-xs text-muted-foreground" role="status">A few songs took too long to check, so they're ranked with the details we have.</p>
-            )}
 
             {chips.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center gap-1.5" aria-label="Active filters">

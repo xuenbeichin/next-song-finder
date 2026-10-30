@@ -32,7 +32,7 @@ export async function aiReadLyrics(text: string, title: string, artist: string):
         store: false,
         reasoning: { effort: "low" },
         instructions:
-          "You read song lyrics (any language) and say what the song is about, including metaphors. Pick only themes clearly supported by the lyrics. Never quote lyrics.",
+          "You read song lyrics (any language) and say what the song is about, including metaphors. Always pick the 1-3 listed themes that fit best, most central first. Never quote lyrics.",
         input: `Song: "${title}" by ${artist}\n\nLyrics:\n${text.slice(0, 6000)}`,
         text: { format: { type: "json_schema", name: "lyric_reading", strict: true, schema } },
       }),

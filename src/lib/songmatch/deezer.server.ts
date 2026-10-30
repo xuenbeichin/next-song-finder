@@ -1,5 +1,4 @@
 import type { Track } from "./types";
-import { lyricInfo } from "./open-data.server";
 import { applePreview } from "./apple.server";
 
 const API = "https://api.deezer.com";
@@ -95,7 +94,7 @@ export function toTrack(t: J): Track {
 }
 
 /** Adds tempo, loudness, release year and album genres. */
-export async function enrich(t: Track, withLyrics = false): Promise<Track> {
+export async function enrich(t: Track): Promise<Track> {
   const [full, album] = await Promise.all([
     cached(`/track/${t.id}`),
     t.albumId ? cached(`/album/${t.albumId}`) : Promise.resolve(null),
@@ -103,12 +102,9 @@ export async function enrich(t: Track, withLyrics = false): Promise<Track> {
   const base = full ? { ...toTrack(full), relatedRank: t.relatedRank, playlist: t.playlist } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);
-  const [lyrics, apple] = await Promise.all([
-    withLyrics ? lyricInfo(base.title, base.artist, base.durationSec) : Promise.resolve(undefined),
-    base.previewUrl ? Promise.resolve(null) : applePreview(base.title, base.artist),
-  ]);
+  const apple = base.previewUrl ? null : await applePreview(base.title, base.artist);
   const preview = apple ? { previewUrl: apple, previewSource: "Apple" as const } : {};
-  return { ...base, ...preview, genres, year, lyrics, popularity: t.popularity || base.popularity };
+  return { ...base, ...preview, genres, year, lyrics: t.lyrics, popularity: t.popularity || base.popularity };
 }
 
 export async function search(q: string): Promise<Track[]> {
@@ -118,7 +114,7 @@ export async function search(q: string): Promise<Track[]> {
 
 export async function track(id: string): Promise<Track | null> {
   const r = await cached(`/track/${enc(id)}`);
-  return r ? enrich(toTrack(r), true) : null;
+  return r ? enrich(toTrack(r)) : null;
 }
 
 export async function chart(): Promise<Track[]> {
@@ -165,16 +161,59 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
   return out;
 }
 
+/** Splits an artist name into its Latin and CJK parts, ignoring bracketed extras: "LBI利比（时柏尘）" -> lbi / 利比. */
+export function nameParts(name: string) {
+  const n = name.replace(/[（([【].*?[）)\]】]/g, "").normalize("NFKC").toLowerCase();
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  let latin = "", other = "";
+  for (const ch of n) {
+    if (cjk.test(ch)) other += ch;
+    else if (/[\p{L}\p{N}]/u.test(ch)) latin += ch;
+  }
+  return { latin, cjk: other };
+}
+
 /**
- * Candidates: the reference artist, artists their fans also play, and same-theme songs from public playlists.
+ * Same performer, separate catalog profile: one name is the other with a translation in another script added
+ * ("LBI" and "LBI利比"). Plain name clashes in one script ("Jay" vs "Jay Chou") never count.
+ */
+export function isAliasName(a: string, b: string): boolean {
+  const x = nameParts(a), y = nameParts(b);
+  const mixed = (x.latin && x.cjk) || (y.latin && y.cjk);
+  if (!mixed) return false;
+  const latinOk = x.latin && x.latin === y.latin && (x.cjk === y.cjk || !x.cjk || !y.cjk);
+  const cjkOk = x.cjk && x.cjk === y.cjk && (x.latin === y.latin || !x.latin || !y.latin);
+  return !!(latinOk || cjkOk);
+}
+
+/** Other catalog profiles of the reference artist (up to 3). */
+async function aliasProfiles(name: string, artistId: string): Promise<J[]> {
+  const { latin, cjk } = nameParts(name);
+  const queries = [...new Set([name, latin && cjk ? latin : "", latin && cjk ? cjk : ""].filter((q) => q.length >= 2))].slice(0, 3);
+  const found = await pool(queries, 3, (q) => cached(`/search/artist?q=${enc(q)}&limit=10`));
+  const seen = new Set<string>([artistId]);
+  const out: J[] = [];
+  for (const r of found) for (const a of (r?.["data"] ?? []) as J[]) {
+    const id = String(a["id"]);
+    if (seen.has(id) || !isAliasName(name, String(a["name"]))) continue;
+    seen.add(id);
+    out.push(a);
+  }
+  return out.slice(0, 3);
+}
+
+/**
+ * Candidates: the reference artist (including their other catalog profiles), artists their fans also play, and same-theme songs from public playlists.
  * Returned un-enriched so the browser can start lyrics and enrichment in parallel batches right away.
  */
 export async function candidateList(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
-  const [related, own, themed] = await Promise.all([
+  const [related, own, themed, aliases] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
     cached(`/artist/${ref.artistId}/top?limit=15`),
     themePlaylistTracks(ref, extraGenres),
+    aliasProfiles(ref.artist, ref.artistId),
   ]);
+  const aliasTops = await pool(aliases, 3, (a) => cached(`/artist/${a["id"]}/top?limit=10`));
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
   const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
@@ -186,10 +225,11 @@ export async function candidateList(ref: Track, extraGenres: string[] = []): Pro
     list.push(t);
   };
   ((own?.["data"] ?? []) as J[]).slice(0, 12).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
+  aliasTops.forEach((r) => ((r?.["data"] ?? []) as J[]).slice(0, 8).forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   const related_n = list.length;
   themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
-  return list.slice(0, 88);
+  return list.slice(0, 96);
 }
 
 /** Tempo, loudness, year, genres and fallback preview for a batch of candidates. */

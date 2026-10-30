@@ -3,31 +3,36 @@ import { aiReadLyrics } from "./ai-lyrics.server";
 import type { LyricInfo, StyleTags } from "./types";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
-const lyricCache = new Map<string, Promise<LyricInfo>>();
+const lyricCache = new Map<string, Promise<LyricInfo | null>>();
 
-/** Lyrics from LRCLIB (open lyrics database). Only theme/mood labels are returned. */
-export function lyricInfo(title: string, artist: string, durationSec?: number): Promise<LyricInfo> {
+/**
+ * Lyrics from LRCLIB (open lyrics database). Only theme/mood labels are returned.
+ * null = temporary failure (lookup or reading failed): nothing is cached, so the caller can try again.
+ */
+export function lyricInfo(title: string, artist: string, durationSec?: number): Promise<LyricInfo | null> {
   const key = `${title}|${artist}`.toLowerCase();
   let p = lyricCache.get(key);
   if (!p) {
     // Only the LRCLIB download is queued; the AI reading runs outside the queue so it never blocks other songs.
     p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).then(readText).catch((e) => {
       console.error("Lyrics lookup failed", title, String(e));
-      lyricCache.delete(key); // temporary failure: try again next time
-      return { status: "missing" } as LyricInfo;
-    });
+      return null;
+    }).then((r) => { if (!r) lyricCache.delete(key); return r; }); // temporary failure: try again next time
     lyricCache.set(key, p);
     if (lyricCache.size > 3000) lyricCache.delete(lyricCache.keys().next().value as string);
   }
   return p;
 
-  async function readText(r: LyricInfo | string): Promise<LyricInfo> {
+  async function readText(r: LyricInfo | string): Promise<LyricInfo | null> {
     if (typeof r !== "string") return r;
     const words = readLyrics(r);
-    // AI reading handles any language and metaphors; word list is the fallback.
-    const ai = await aiReadLyrics(r, title, artist);
+    // AI reading handles any language and metaphors; one retry, then the word list if it found anything.
+    const ai = (await aiReadLyrics(r, title, artist)) ?? (await aiReadLyrics(r, title, artist));
     if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: words.cues, about: ai.about, basis: "ai" };
-    return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
+    if (words.themes.length) return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
+    // The reading didn't work (e.g. non-English lyrics and the AI step failed): not a real answer, so retry later.
+    if (!ai) return null;
+    return { status: "found", themes: [], valence: ai.valence, cues: {}, about: ai.about, basis: "ai" };
   }
 }
 
@@ -42,12 +47,20 @@ async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
 
 // When LRCLIB says "slow down" (429/503 with Retry-After), every lookup pauses together instead of piling on.
 let lrcPauseUntil = 0;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Space request starts out a little so bursts don't trigger "slow down" in the first place.
+let lrcNext = 0;
+function lrcPace(): Promise<void> {
+  const now = Date.now(), at = Math.max(now, lrcNext);
+  lrcNext = at + 180;
+  return at > now ? sleep(at - now) : Promise.resolve();
+}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function lrc(url: string, tries = 5): Promise<Response> {
   for (let i = 0; ; i++) {
     const wait = lrcPauseUntil - Date.now();
     if (wait > 0) await sleep(wait);
+    await lrcPace();
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok || res.status === 404 || i >= tries - 1) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
@@ -55,23 +68,28 @@ async function lrc(url: string, tries = 5): Promise<Response> {
     }
     const after = Number(res.headers.get("retry-after"));
     const ms = Number.isFinite(after) && after > 0 ? Math.min(after, 10) * 1000 : 500 * (i + 1);
-    if (res.status === 429) lrcPauseUntil = Math.max(lrcPauseUntil, Date.now() + ms);
+    if (res.status === 429 || res.status === 503) lrcPauseUntil = Math.max(lrcPauseUntil, Date.now() + ms);
     await sleep(ms);
   }
 }
 
 /** Returns the plain lyric text, or a final status when there is none. */
 async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo | string> {
-  const q = new URLSearchParams({ track_name: title, artist_name: artist });
-  if (durationSec) q.set("duration", String(durationSec));
-  // exact lookup first; if it keeps refusing, the looser search below usually still answers
-  let res = await lrc(`https://lrclib.net/api/get?${q}`, 3).catch(() => null);
-  let j: Record<string, unknown> | null = res?.ok ? await res.json() : null;
+  type Hit = Record<string, unknown>;
+  const usable = (x: Hit) => typeof x["plainLyrics"] === "string" || !!x["instrumental"];
+  // The database search is fast and reliable; prefer the entry whose length matches this recording.
+  const res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
+  const arr = (res.ok ? ((await res.json()) as Hit[]) : []).filter(usable);
+  const gap = (x: Hit) => (durationSec && typeof x["duration"] === "number" ? Math.abs((x["duration"] as number) - durationSec) : 0);
+  let j: Hit | null = [...arr].sort((a, b) => gap(a) - gap(b))[0] ?? null;
   if (!j) {
-    // fall back to a looser search
-    res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
-    const arr = res.ok ? ((await res.json()) as Record<string, unknown>[]) : [];
-    j = arr.find((x) => typeof x["plainLyrics"] === "string" || x["instrumental"]) ?? null;
+    // Not in the database yet: the exact lookup can also check outside sources (slower, so tried once).
+    const q = new URLSearchParams({ track_name: title, artist_name: artist });
+    if (durationSec) q.set("duration", String(durationSec));
+    const r2 = await lrc(`https://lrclib.net/api/get?${q}`, 2).catch(() => null);
+    if (r2 && !r2.ok && r2.status !== 404) throw new Error(`LRCLIB ${r2.status}`);
+    j = r2?.ok ? ((await r2.json()) as Hit) : null;
+    if (j && !usable(j)) j = null;
   }
   if (!j) return { status: "missing" };
   if (j["instrumental"]) return { status: "instrumental" };
@@ -175,5 +193,6 @@ export async function styleTagsBatch(isrcList: string[]): Promise<Record<string,
     } : null);
   }
   if (styleCache.size > 5000) styleCache.delete(styleCache.keys().next().value as string);
-  return Object.fromEntries(wanted.map((i) => [i, styleCache.get(i) ?? null]));
+  // songs whose lookup failed are left out, so the caller knows to ask again
+  return Object.fromEntries(wanted.filter((i) => styleCache.has(i)).map((i) => [i, styleCache.get(i) ?? null]));
 }

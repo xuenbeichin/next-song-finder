@@ -68,6 +68,7 @@ function familyOverlap(a: Map<Family, number>, b: Map<Family, number>): number {
 }
 
 const BROAD_CAP = 0.5;
+const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).slice(0, n).map((s) => s.key);
 
 /**
@@ -76,31 +77,29 @@ const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).
  * - Both sides have specific community styles → 20% broad family + 80% style match,
  *   so conflicting specific styles pull the score down even when "Pop" is shared.
  */
-export function genreSimilarity(ref: Track, t: Track): [number, CategoryDetail] {
+/** null = no genre data on one side, so genre is left out of the match rather than counted as a mismatch. */
+export function genreSimilarity(ref: Track, t: Track): [number | null, CategoryDetail] {
   const a = genreProfile(ref), b = genreProfile(t);
-  const sources = Array.from(new Set([...a.sources, ...b.sources]));
   const basis = "Based on broad genre labels and listener style tags.";
   if (!a.families.size && !a.styles.length || !b.families.size && !b.styles.length) {
-    return [0, { text: "Genre unknown for one of these songs — not enough data to compare.", confidence: "metadata", basis }];
+    return [null, { text: "", confidence: "metadata", basis }];
   }
   const broad = familyOverlap(a.families, b.families);
   const sharedFam = [...a.families.keys()].filter((f) => b.families.has(f));
   if (!a.styles.length || !b.styles.length) {
     const score = broad * BROAD_CAP;
     const text = sharedFam.length
-      ? `Only broad labels to go on: both ${sharedFam.join(", ")}. No specific style data${!a.styles.length && !b.styles.length ? " for either song" : " for one song"}, so this stays low-confidence.`
-      : "Different broad genres, and no specific style data to say more.";
+      ? `Both broadly ${list(sharedFam)}.`
+      : "Different broad genres.";
     return [Math.round(score * 100), { text, confidence: "metadata", basis }];
   }
   const spec = (directed(a.styles, b.styles) + directed(b.styles, a.styles)) / 2;
   const score = 0.2 * broad + 0.8 * spec;
   const shared = a.styles.filter((s) => b.styles.some((y) => y.key === s.key)).map((s) => s.key);
-  const artistOnly = [...a.styles, ...b.styles].every((s) => s.source === "artist");
   let text: string;
   if (shared.length) text = `Both tagged ${shared.slice(0, 3).join(", ")}.`;
   else if (spec >= 0.5) text = `Related styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
   else text = `${sharedFam.length ? `Both broadly ${sharedFam[0]}, but ` : ""}different styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
-  if (artistOnly) text += " Based on artist-level tags, not this exact song.";
   return [Math.round(score * 100), { text, confidence: "metadata", basis }];
 }
 
