@@ -17,8 +17,8 @@ describe("genre similarity", () => {
   });
   it("exact shared specific styles beat related ones, which beat unrelated", () => {
     const ref = mk({ genres: ["Pop"], style: { recording: tag("indie pop"), artist: [] } });
-    const same = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("indie pop"), artist: [] } }))[0];
-    const related = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("folk pop"), artist: [] } }))[0];
+    const same = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("indie pop"), artist: [] } }))[0]!;
+    const related = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("folk pop"), artist: [] } }))[0]!;
     const other = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("dance-pop"), artist: [] } }))[0];
     expect(same).toBeGreaterThan(related);
     expect(related).toBeGreaterThan(other);
