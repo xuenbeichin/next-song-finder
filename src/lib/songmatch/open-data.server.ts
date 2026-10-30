@@ -75,16 +75,21 @@ async function lrc(url: string, tries = 5): Promise<Response> {
 
 /** Returns the plain lyric text, or a final status when there is none. */
 async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo | string> {
-  const q = new URLSearchParams({ track_name: title, artist_name: artist });
-  if (durationSec) q.set("duration", String(durationSec));
-  // exact lookup first; if it keeps refusing, the looser search below usually still answers
-  let res = await lrc(`https://lrclib.net/api/get?${q}`, 3).catch(() => null);
-  let j: Record<string, unknown> | null = res?.ok ? await res.json() : null;
+  type Hit = Record<string, unknown>;
+  const usable = (x: Hit) => typeof x["plainLyrics"] === "string" || !!x["instrumental"];
+  // The database search is fast and reliable; prefer the entry whose length matches this recording.
+  const res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
+  const arr = (res.ok ? ((await res.json()) as Hit[]) : []).filter(usable);
+  const gap = (x: Hit) => (durationSec && typeof x["duration"] === "number" ? Math.abs((x["duration"] as number) - durationSec) : 0);
+  let j: Hit | null = [...arr].sort((a, b) => gap(a) - gap(b))[0] ?? null;
   if (!j) {
-    // fall back to a looser search
-    res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
-    const arr = res.ok ? ((await res.json()) as Record<string, unknown>[]) : [];
-    j = arr.find((x) => typeof x["plainLyrics"] === "string" || x["instrumental"]) ?? null;
+    // Not in the database yet: the exact lookup can also check outside sources (slower, so tried once).
+    const q = new URLSearchParams({ track_name: title, artist_name: artist });
+    if (durationSec) q.set("duration", String(durationSec));
+    const r2 = await lrc(`https://lrclib.net/api/get?${q}`, 2).catch(() => null);
+    if (r2 && !r2.ok && r2.status !== 404) throw new Error(`LRCLIB ${r2.status}`);
+    j = r2?.ok ? ((await r2.json()) as Hit) : null;
+    if (j && !usable(j)) j = null;
   }
   if (!j) return { status: "missing" };
   if (j["instrumental"]) return { status: "instrumental" };
