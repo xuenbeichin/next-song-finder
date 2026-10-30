@@ -1,5 +1,10 @@
-import { enrichCandidates, getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, searchCatalog } from "./catalog.functions";
+import { enrichCandidates, getCachedAnalysis, getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, savePreviewScans, searchCatalog } from "./catalog.functions";
+import type { ChordInfo } from "./chords";
+import type { TimbreInfo } from "./timbre";
 import type { LyricInfo, StyleTags, Track } from "./types";
+
+/** Reusable per-song analysis already done by any visitor. `style` is present (maybe null) only once checked. */
+export interface SongAnalysis { lyrics?: LyricInfo; style?: StyleTags | null; chords?: ChordInfo; timbre?: TimbreInfo }
 
 export interface ResolvedPreview {
   url: string;
@@ -14,9 +19,13 @@ export interface MusicDataSource {
   getCandidates(ref: Track, extraGenres?: string[]): Promise<Track[]>;
   /** Fills in tempo, loudness, year, genres and fallback previews (max 10 per call). */
   enrich(tracks: Track[]): Promise<Track[]>;
-  /** Theme/mood readings from lyrics, keyed by track id (max 10 per call). */
+  /** Saved analysis for these songs, keyed by track id (any number; fetched in chunks). */
+  analysis(ids: string[]): Promise<Record<string, SongAnalysis>>;
+  /** Shares a finished preview scan so nobody has to scan that song again. */
+  shareScan(id: string, chords: ChordInfo, timbre: TimbreInfo): void;
+  /** Theme/mood readings from lyrics, keyed by track id (max 10 per call). Songs whose lookup failed are left out. */
   lyrics(tracks: Track[]): Promise<Record<string, LyricInfo>>;
-  /** Community style tags keyed by track id (tracks need an ISRC; up to 100 per call). */
+  /** Community style tags keyed by track id (tracks need an ISRC; up to 100 per call). Failed lookups are left out. */
   styleTags(tracks: Track[]): Promise<Record<string, StyleTags | null>>;
   /** Full genre list from the catalog. */
   genres(): Promise<string[]>;
@@ -52,6 +61,15 @@ function saveLyrics(got: Record<string, LyricInfo>) {
   try { localStorage.setItem(LYR_KEY, JSON.stringify(c)); } catch { /* full */ }
 }
 
+let scanQueue: { id: string; chords: ChordInfo; timbre: TimbreInfo }[] = [];
+let scanTimer: ReturnType<typeof setTimeout> | null = null;
+function flushScans() {
+  scanTimer = null;
+  const items = scanQueue.splice(0, 40);
+  if (items.length) void savePreviewScans({ data: { items: items as never } }).catch(() => {});
+  if (scanQueue.length) scanTimer = setTimeout(flushScans, 500);
+}
+
 export const dataSource: MusicDataSource = {
   name: "Deezer",
   searchTracks: (q) => searchCatalog({ data: { q } }).then(remember),
@@ -60,8 +78,8 @@ export const dataSource: MusicDataSource = {
     // Candidate entries are cached without lyrics; a reference needs them, so only reuse a full entry.
     if (c && c.genres.length && c.lyrics) return c;
     const t = await getCatalogTrack({ data: { id } });
-    if (t) trackCache.set(id, t);
-    return t;
+    if (t) trackCache.set(id, t.lyrics ? t : { ...t, lyrics: c?.lyrics });
+    return t && !t.lyrics && c?.lyrics ? { ...t, lyrics: c.lyrics } : t;
   },
   getCandidates: (ref, genres = []) => getSimilarCandidates({ data: { ref, genres } }),
   enrich: (ts) => {
@@ -72,7 +90,19 @@ export const dataSource: MusicDataSource = {
   styleTags: async (ts) => {
     const items = ts.filter((t) => t.isrc).map((t) => ({ id: t.id, isrc: t.isrc! }));
     const got = items.length ? await getStyleTags({ data: { items } }) : {};
-    return Object.fromEntries(ts.map((t) => [t.id, got[t.id] ?? null]));
+    // songs without an ISRC can't be looked up: that's a final "none"; failed lookups stay absent
+    return { ...Object.fromEntries(ts.filter((t) => !t.isrc).map((t) => [t.id, null])), ...got };
+  },
+  async analysis(ids) {
+    const uniq = [...new Set(ids)].filter((i) => /^\d+$/.test(i));
+    const parts = Array.from({ length: Math.ceil(uniq.length / 120) }, (_, i) => uniq.slice(i * 120, i * 120 + 120));
+    const got = await Promise.all(parts.map((p) => getCachedAnalysis({ data: { ids: p } }).catch(() => ({}))));
+    return Object.assign({}, ...got) as Record<string, SongAnalysis>;
+  },
+  shareScan(id, chords, timbre) {
+    if (chords.status === "unavailable" || timbre.status === "unavailable") return;
+    scanQueue.push({ id, chords, timbre });
+    scanTimer ??= setTimeout(flushScans, 1500);
   },
   async lyrics(ts) {
     const c = lyrCache();
@@ -81,6 +111,7 @@ export const dataSource: MusicDataSource = {
     if (!miss.length) return hit;
     const got = await getLyricInfo({ data: { items: miss.map((t) => ({ id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec })) } });
     saveLyrics(got);
+    ts.forEach((t) => { const l = got[t.id]; const c = trackCache.get(t.id); if (l && c && !c.lyrics) trackCache.set(t.id, { ...c, lyrics: l }); });
     return { ...hit, ...got };
   },
   chart() {
