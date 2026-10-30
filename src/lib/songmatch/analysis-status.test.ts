@@ -71,13 +71,18 @@ describe("slow and failing responses", () => {
 
 describe("scoring with missing data", () => {
   it("a category with no data is left out instead of counting as 0%", () => {
-    expect(weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: false, genre: true, composition: true })).toBeGreaterThan(65);
+    expect(weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: 0, genre: 1, composition: 1 })).toBeGreaterThan(65);
   });
   it("a song judged on less evidence doesn't outrank an equally close song judged on everything", () => {
     const full = weightedScore({ theme: 80, genre: 80, composition: 80 }, DEFAULT_WEIGHTS);
-    const partial = weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: false, genre: true, composition: true });
+    const partial = weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: 0, genre: 1, composition: 1 });
     expect(full).toBe(80);
     expect(partial).toBeLessThan(full);
+  });
+  it("a song compared only on tempo/loudness can't outrank a fully compared, reasonably close song", () => {
+    const tempoOnly = weightedScore({ theme: 0, genre: 0, composition: 90 }, DEFAULT_WEIGHTS, { theme: 0, genre: 0, composition: 0.35 });
+    const fullyCompared = weightedScore({ theme: 70, genre: 50, composition: 75 }, DEFAULT_WEIGHTS, { theme: 1, genre: 0.6, composition: 1 });
+    expect(tempoOnly).toBeLessThan(fullyCompared);
   });
   it("cards never say a song has 'no clear theme'", () => {
     const ref = mk({ id: "1", lyrics: { status: "found", themes: [], valence: -0.4, cues: {} } });

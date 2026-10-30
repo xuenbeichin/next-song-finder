@@ -1,4 +1,4 @@
-import { displayGenres, genreSimilarity } from "./genre-profile";
+import { displayGenres, genreProfile, genreSimilarity } from "./genre-profile";
 import {
   DIMENSIONS,
   DIMENSION_LABELS,
@@ -118,27 +118,37 @@ export function categoryBreakdown(ref: Track, t: Track) {
   const [composition, cd] = compositionOf(ref, t);
   const known: Known = { theme: theme !== null, genre: genre !== null, composition: composition !== null };
   const scores: DimensionScores = { theme: theme ?? 0, genre: genre ?? 0, composition: composition ?? 0 };
-  return { scores, known, details: { theme: td, genre: gd, composition: cd } };
+  // How much each comparison can be trusted: broad genre labels and tempo-only composition are thin evidence.
+  const bothStyles = genreProfile(ref).styles.length > 0 && genreProfile(t).styles.length > 0;
+  const scannedBoth = !!(ref.timbre?.profile && t.timbre?.profile);
+  const evidence: Evidence = {
+    theme: known.theme ? 1 : 0,
+    genre: known.genre ? (bothStyles ? 1 : 0.6) : 0,
+    composition: known.composition ? (scannedBoth ? 1 : 0.35) : 0,
+  };
+  return { scores, known, evidence, details: { theme: td, genre: gd, composition: cd } };
 }
 
 export type Known = Record<Dimension, boolean>;
-const ALL_KNOWN: Known = { theme: true, genre: true, composition: true };
+/** 0 = nothing to compare on, 1 = full evidence for that category. */
+export type Evidence = Record<Dimension, number>;
+const FULL: Evidence = { theme: 1, genre: 1, composition: 1 };
 
 /**
- * Weighted mean over the categories that could actually be compared. Categories without data are left out,
- * and the result is eased down a little (up to 15%) by how much of your priority they carried, so a song
- * judged on less evidence never outranks an equally close song judged on everything.
+ * Weighted mean over the categories that could actually be compared (missing data is left out, never scored 0),
+ * then scaled by how much evidence backs it: from 60% with almost nothing to go on up to 100% with full data.
+ * So a song judged only on tempo can never outrank songs compared on theme, style and sound.
  * All-zero weights fall back to equal weighting.
  */
-export function weightedScore(scores: DimensionScores, weights: Weights, known: Known = ALL_KNOWN): number {
-  const dims = DIMENSIONS.filter((d) => known[d]);
+export function weightedScore(scores: DimensionScores, weights: Weights, evidence: Evidence = FULL): number {
+  const dims = DIMENSIONS.filter((d) => evidence[d] > 0);
   if (!dims.length) return 0;
   const total = DIMENSIONS.reduce((s, d) => s + weights[d], 0);
   const w = (d: Dimension) => (total === 0 ? 1 : weights[d]);
   const all = DIMENSIONS.reduce((s, d) => s + w(d), 0);
-  const have = dims.reduce((s, d) => s + w(d), 0);
-  const mean = have > 0 ? dims.reduce((s, d) => s + scores[d] * w(d), 0) / have : dims.reduce((s, d) => s + scores[d], 0) / dims.length;
-  return Math.round(mean * (0.85 + 0.15 * (have / all)));
+  const have = dims.reduce((s, d) => s + w(d) * evidence[d], 0);
+  const mean = have > 0 ? dims.reduce((s, d) => s + scores[d] * w(d) * evidence[d], 0) / have : dims.reduce((s, d) => s + scores[d], 0) / dims.length;
+  return Math.round(mean * (0.6 + 0.4 * (have / all)));
 }
 
 function summarize(ref: Track, t: Track, scores: DimensionScores, known: Known): string {
@@ -161,13 +171,13 @@ export function recommend(ref: Track, candidates: Track[], weights: Weights): Re
   return candidates
     .filter((t) => t.id !== ref.id)
     .map((t) => {
-      const { scores, known, details } = categoryBreakdown(ref, t);
+      const { scores, known, evidence, details } = categoryBreakdown(ref, t);
       return {
         track: t,
         scores,
         known,
         details,
-        overall: weightedScore(scores, weights, known),
+        overall: weightedScore(scores, weights, evidence),
         explanation: summarize(ref, t, scores, known),
         foundVia: foundVia(t),
         listenWhen: listenWhen(t, usedLines),
