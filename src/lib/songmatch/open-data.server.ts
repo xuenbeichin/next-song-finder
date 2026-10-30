@@ -3,31 +3,36 @@ import { aiReadLyrics } from "./ai-lyrics.server";
 import type { LyricInfo, StyleTags } from "./types";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
-const lyricCache = new Map<string, Promise<LyricInfo>>();
+const lyricCache = new Map<string, Promise<LyricInfo | null>>();
 
-/** Lyrics from LRCLIB (open lyrics database). Only theme/mood labels are returned. */
-export function lyricInfo(title: string, artist: string, durationSec?: number): Promise<LyricInfo> {
+/**
+ * Lyrics from LRCLIB (open lyrics database). Only theme/mood labels are returned.
+ * null = temporary failure (lookup or reading failed): nothing is cached, so the caller can try again.
+ */
+export function lyricInfo(title: string, artist: string, durationSec?: number): Promise<LyricInfo | null> {
   const key = `${title}|${artist}`.toLowerCase();
   let p = lyricCache.get(key);
   if (!p) {
     // Only the LRCLIB download is queued; the AI reading runs outside the queue so it never blocks other songs.
     p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).then(readText).catch((e) => {
       console.error("Lyrics lookup failed", title, String(e));
-      lyricCache.delete(key); // temporary failure: try again next time
-      return { status: "missing" } as LyricInfo;
-    });
+      return null;
+    }).then((r) => { if (!r) lyricCache.delete(key); return r; }); // temporary failure: try again next time
     lyricCache.set(key, p);
     if (lyricCache.size > 3000) lyricCache.delete(lyricCache.keys().next().value as string);
   }
   return p;
 
-  async function readText(r: LyricInfo | string): Promise<LyricInfo> {
+  async function readText(r: LyricInfo | string): Promise<LyricInfo | null> {
     if (typeof r !== "string") return r;
     const words = readLyrics(r);
-    // AI reading handles any language and metaphors; word list is the fallback.
-    const ai = await aiReadLyrics(r, title, artist);
+    // AI reading handles any language and metaphors; one retry, then the word list if it found anything.
+    const ai = (await aiReadLyrics(r, title, artist)) ?? (await aiReadLyrics(r, title, artist));
     if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: words.cues, about: ai.about, basis: "ai" };
-    return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
+    if (words.themes.length) return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
+    // The reading didn't work (e.g. non-English lyrics and the AI step failed): not a real answer, so retry later.
+    if (!ai) return null;
+    return { status: "found", themes: [], valence: ai.valence, cues: {}, about: ai.about, basis: "ai" };
   }
 }
 
@@ -175,5 +180,6 @@ export async function styleTagsBatch(isrcList: string[]): Promise<Record<string,
     } : null);
   }
   if (styleCache.size > 5000) styleCache.delete(styleCache.keys().next().value as string);
-  return Object.fromEntries(wanted.map((i) => [i, styleCache.get(i) ?? null]));
+  // songs whose lookup failed are left out, so the caller knows to ask again
+  return Object.fromEntries(wanted.filter((i) => styleCache.has(i)).map((i) => [i, styleCache.get(i) ?? null]));
 }
