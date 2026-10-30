@@ -163,7 +163,7 @@ async function themePlaylistTracks(ref: Track, extraGenres: string[]): Promise<T
 
 /** Splits an artist name into its Latin and CJK parts, ignoring bracketed extras: "LBI利比（时柏尘）" -> lbi / 利比. */
 export function nameParts(name: string) {
-  const n = name.replace(/[（(\[【].*?[）)\]】]/g, "").normalize("NFKC").toLowerCase();
+  const n = name.replace(/[（([【].*?[）)\]】]/g, "").normalize("NFKC").toLowerCase();
   const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
   let latin = "", other = "";
   for (const ch of n) {
