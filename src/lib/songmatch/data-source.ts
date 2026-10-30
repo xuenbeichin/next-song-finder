@@ -30,7 +30,10 @@ export interface MusicDataSource {
 }
 
 const trackCache = new Map<string, Track>();
-const remember = (ts: Track[]) => { ts.forEach((t) => trackCache.set(t.id, t)); return ts; };
+const remember = (ts: Track[]) => {
+  ts.forEach((t) => trackCache.set(t.id, t.lyrics ? t : { ...t, lyrics: trackCache.get(t.id)?.lyrics }));
+  return ts;
+};
 let chartP: Promise<Track[]> | null = null;
 
 // Lyric readings (labels only, never lyric text) are remembered in this browser so repeat searches are instant.
@@ -54,7 +57,8 @@ export const dataSource: MusicDataSource = {
   searchTracks: (q) => searchCatalog({ data: { q } }).then(remember),
   async getTrack(id) {
     const c = trackCache.get(id);
-    if (c && c.genres.length) return c;
+    // Candidate entries are cached without lyrics; a reference needs them, so only reuse a full entry.
+    if (c && c.genres.length && c.lyrics) return c;
     const t = await getCatalogTrack({ data: { id } });
     if (t) trackCache.set(id, t);
     return t;
