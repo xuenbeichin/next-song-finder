@@ -1,6 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { ChordInfo } from "./chords";
 import type { TimbreInfo } from "./timbre";
 import type { LyricInfo, StyleTags } from "./types";
@@ -64,6 +63,8 @@ type Row = Database["public"]["Tables"]["song_analysis"]["Insert"];
 async function upsert(rows: Row[]) {
   if (!rows.length) return;
   try {
+    // privileged writes: only server-computed or validated analysis reaches here
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("song_analysis").upsert(rows, { onConflict: "track_id" });
     if (error) console.error("Analysis cache write failed", error.message);
   } catch (e) {
