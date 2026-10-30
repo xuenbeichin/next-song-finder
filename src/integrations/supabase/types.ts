@@ -14,7 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      song_analysis: {
+        Row: {
+          chords: Json | null
+          created_at: string
+          lyrics: Json | null
+          lyrics_at: string | null
+          scan_at: string | null
+          style: Json | null
+          style_at: string | null
+          style_checked: boolean
+          timbre: Json | null
+          track_id: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          chords?: Json | null
+          created_at?: string
+          lyrics?: Json | null
+          lyrics_at?: string | null
+          scan_at?: string | null
+          style?: Json | null
+          style_at?: string | null
+          style_checked?: boolean
+          timbre?: Json | null
+          track_id: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          chords?: Json | null
+          created_at?: string
+          lyrics?: Json | null
+          lyrics_at?: string | null
+          scan_at?: string | null
+          style?: Json | null
+          style_at?: string | null
+          style_checked?: boolean
+          timbre?: Json | null
+          track_id?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
