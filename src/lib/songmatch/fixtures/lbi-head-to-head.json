@@ -1,0 +1,290 @@
+[
+ {
+  "id": "3185623211",
+  "title": "Jumping Machine (跳楼机)",
+  "artist": "LBI",
+  "artistId": "9630336",
+  "album": "Jumping Machine (跳楼机)",
+  "albumId": "697818131",
+  "genres": [
+   "Pop",
+   "Rock"
+  ],
+  "popularity": 70,
+  "previewSource": "Deezer",
+  "durationSec": 201,
+  "gain": -10.7,
+  "year": 2025,
+  "isrc": "QNSM12402701",
+  "lyrics": {
+   "cues": {},
+   "about": "Abandoned lover clings to hope after love’s dizzying rise and crash.",
+   "basis": "ai",
+   "status": "found",
+   "themes": [
+    "Heartbreak",
+    "Longing & memory",
+    "Self-doubt & struggle"
+   ],
+   "valence": -0.9
+  },
+  "style": {
+   "artist": [
+    {
+     "name": "c-pop",
+     "count": 1
+    },
+    {
+     "name": "mandopop",
+     "count": 1
+    }
+   ],
+   "recording": []
+  },
+  "timbre": {
+   "status": "found",
+   "profile": {
+    "bass": 0.87,
+    "harmonic": 0.26,
+    "bright": 0,
+    "perc": 0.36,
+    "tonal": 0.64,
+    "bpm": 87.5,
+    "chroma": [
+     0.079,
+     0.083,
+     0.073,
+     0.067,
+     0.065,
+     0.087,
+     0.102,
+     0.067,
+     0.106,
+     0.085,
+     0.099,
+     0.087
+    ]
+   },
+   "detected": [
+    {
+     "name": "Bass (low-end instrument)",
+     "strength": 0.87
+    },
+    {
+     "name": "Drums / percussion",
+     "strength": 0.36
+    }
+   ]
+  }
+ },
+ {
+  "id": "3261975171",
+  "title": "烂片剧情",
+  "artist": "LBI利比",
+  "artistId": "140894662",
+  "album": "烂片剧情",
+  "albumId": "722037521",
+  "genres": [
+   "Pop"
+  ],
+  "popularity": 66,
+  "previewSource": "Deezer",
+  "durationSec": 206,
+  "gain": -9.8,
+  "year": 2025,
+  "isrc": "FR59R2526679",
+  "lyrics": {
+   "cues": {},
+   "about": "A regretful lover frames their failed relationship as a bad movie.",
+   "basis": "ai",
+   "status": "found",
+   "themes": [
+    "Heartbreak",
+    "Self-doubt & struggle",
+    "Loneliness"
+   ],
+   "valence": -0.8
+  },
+  "style": null,
+  "timbre": {
+   "status": "found",
+   "profile": {
+    "bass": 0.73,
+    "harmonic": 0.11,
+    "bright": 0,
+    "perc": 0.38,
+    "tonal": 0.59,
+    "bpm": 87.5,
+    "chroma": [
+     0.076,
+     0.07,
+     0.066,
+     0.068,
+     0.066,
+     0.085,
+     0.1,
+     0.072,
+     0.116,
+     0.091,
+     0.104,
+     0.086
+    ]
+   },
+   "detected": [
+    {
+     "name": "Bass (low-end instrument)",
+     "strength": 0.73
+    },
+    {
+     "name": "Drums / percussion",
+     "strength": 0.38
+    }
+   ]
+  }
+ },
+ {
+  "id": "2602478032",
+  "title": "Don't Wanna Lie",
+  "artist": "Patrick Brasca",
+  "artistId": "9152958",
+  "album": "Angst",
+  "albumId": "529059152",
+  "genres": [],
+  "popularity": 49,
+  "previewSource": "Deezer",
+  "durationSec": 175,
+  "gain": -10.6,
+  "year": 2024,
+  "isrc": "TWL252007101",
+  "lyrics": {
+   "cues": {
+    "Hope & healing": [
+     "okay"
+    ],
+    "Love & romance": [
+     "baby",
+     "love"
+    ],
+    "Longing & memory": [
+     "still",
+     "wish"
+    ]
+   },
+   "about": "Admitting heartbreak, regretting mistakes, and struggling to release a lost love.",
+   "basis": "ai",
+   "status": "found",
+   "themes": [
+    "Heartbreak",
+    "Longing & memory",
+    "Self-doubt & struggle"
+   ],
+   "valence": -0.75
+  },
+  "style": {
+   "artist": [],
+   "recording": []
+  },
+  "timbre": {
+   "status": "found",
+   "profile": {
+    "bass": 1,
+    "harmonic": 0.21,
+    "bright": 0,
+    "perc": 0,
+    "tonal": 0.65,
+    "bpm": 84.5,
+    "chroma": [
+     0.077,
+     0.076,
+     0.068,
+     0.05,
+     0.089,
+     0.06,
+     0.082,
+     0.071,
+     0.102,
+     0.132,
+     0.078,
+     0.115
+    ]
+   },
+   "detected": [
+    {
+     "name": "Bass (low-end instrument)",
+     "strength": 1
+    }
+   ]
+  }
+ },
+ {
+  "id": "2594073362",
+  "title": "I Hate Myself Sometimes",
+  "artist": "Patrick Brasca",
+  "artistId": "9152958",
+  "album": "I Hate Myself Sometimes",
+  "albumId": "526211102",
+  "genres": [],
+  "popularity": 57,
+  "previewSource": "Deezer",
+  "durationSec": 175,
+  "gain": -9.3,
+  "year": 2023,
+  "isrc": "TWL252307401",
+  "lyrics": {
+   "cues": {
+    "Loneliness": [
+     "lonely",
+     "cold"
+    ],
+    "Anger & conflict": [
+     "hate"
+    ],
+    "Self-doubt & struggle": [
+     "lost",
+     "mind"
+    ]
+   },
+   "about": "Lost love fuels self-blame, leaving an emotional void filled with memories.",
+   "basis": "ai",
+   "status": "found",
+   "themes": [
+    "Heartbreak",
+    "Self-doubt & struggle",
+    "Longing & memory"
+   ],
+   "valence": -0.88
+  },
+  "style": null,
+  "timbre": {
+   "status": "found",
+   "profile": {
+    "bass": 1,
+    "harmonic": 0,
+    "bright": 0,
+    "perc": 0.11,
+    "tonal": 0.5,
+    "bpm": 157,
+    "chroma": [
+     0.087,
+     0.067,
+     0.074,
+     0.06,
+     0.094,
+     0.06,
+     0.079,
+     0.066,
+     0.094,
+     0.119,
+     0.08,
+     0.12
+    ]
+   },
+   "detected": [
+    {
+     "name": "Bass (low-end instrument)",
+     "strength": 1
+    }
+   ]
+  }
+ }
+]

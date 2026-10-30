@@ -9,8 +9,70 @@ export type TimbreInfo =
   | { status: "unclear"; profile?: TimbreProfile }
   | { status: "unavailable"; profile?: undefined };
 
-/** 0–1 sound-texture measures used by the Musical composition score. */
-export interface TimbreProfile { bass: number; harmonic: number; bright: number; perc: number; tonal: number }
+/** 0–1 sound-texture measures used by the Musical composition score.
+ * bpm: tempo estimated from the preview; chroma: share of each of the 12 pitch classes (C…B) heard in the preview,
+ * a key/harmony fingerprint that still works when individual chords can't be read cleanly. */
+export interface TimbreProfile { bass: number; harmonic: number; bright: number; perc: number; tonal: number; bpm?: number; chroma?: number[] }
+
+/** Tempo from onset-energy autocorrelation, favouring the common 80–140 BPM range. undefined when no clear pulse. */
+export function estimateTempo(x: Float32Array, sr: number): number | undefined {
+  const hop = 512, size = 1024, env: number[] = [];
+  let prev = 0;
+  for (let s = 0; s + size <= x.length; s += hop) {
+    let e = 0;
+    for (let i = 0; i < size; i++) e += x[s + i]! * x[s + i]!;
+    const l = Math.log(1e-6 + e);
+    env.push(Math.max(0, l - prev)); prev = l;
+  }
+  if (env.length < 200) return undefined;
+  const m = env.reduce((a, b) => a + b, 0) / env.length;
+  const o = env.map((v) => v - m);
+  const fps = sr / hop;
+  let best = { bpm: 0, r: -Infinity }, max = -Infinity, sum = 0, n = 0;
+  for (let bpm = 60; bpm <= 180; bpm += 0.5) {
+    const L = Math.round((fps * 60) / bpm);
+    let r = 0;
+    for (let i = 0; i + L < o.length; i++) r += o[i]! * o[i + L]!;
+    r /= o.length - L;
+    const w = Math.exp(-0.5 * (Math.log2(bpm / 110) / 0.9) ** 2);
+    max = Math.max(max, r); sum += r; n++;
+    if (r * w > best.r) best = { bpm, r: r * w };
+  }
+  if (max <= 0 || (best.r - sum / n) / max < 0.3) return undefined;
+  return best.bpm;
+}
+
+/** Average 12-pitch-class energy share over the clip (65 Hz–2.1 kHz). */
+export function pitchProfile(x: Float32Array, sr: number, size = 4096, hop = 2048): number[] | undefined {
+  const re = new Float64Array(size), im = new Float64Array(size);
+  const tot = new Array(12).fill(0);
+  const pcs: number[] = [];
+  for (let k = 0; k < size / 2; k++) {
+    const f = (k * sr) / size;
+    pcs.push(f < 65 || f > 2100 ? -1 : ((Math.round(12 * Math.log2(f / 440)) + 9) % 12 + 12) % 12);
+  }
+  let frames = 0;
+  for (let s = 0; s + size <= x.length; s += hop) {
+    for (let i = 0; i < size; i++) { re[i] = x[s + i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size)); im[i] = 0; }
+    fft(re, im);
+    const c = new Array(12).fill(0);
+    for (let k = 1; k < size / 2; k++) { const p = pcs[k]!; if (p >= 0) c[p] += Math.sqrt(Math.hypot(re[k]!, im[k]!)); }
+    const cs = c.reduce((a, b) => a + b, 0);
+    if (cs > 0) { c.forEach((v, i) => (tot[i] += v / cs)); frames++; }
+  }
+  if (frames < 20) return undefined;
+  const s = tot.reduce((a, b) => a + b, 0);
+  return tot.map((v) => Math.round((v / s) * 1000) / 1000);
+}
+
+/** Pearson correlation of two pitch profiles mapped to 0–1 (same key & harmony ≈ 1). */
+export function pitchSimilarity(a: number[], b: number[]): number {
+  const ma = a.reduce((s, v) => s + v, 0) / 12, mb = b.reduce((s, v) => s + v, 0) / 12;
+  let n = 0, x = 0, y = 0;
+  a.forEach((v, i) => { const p = v - ma, q = b[i]! - mb; n += p * q; x += p * p; y += q * q; });
+  const r = n / (Math.sqrt(x * y) || 1);
+  return Math.max(0, Math.min(1, r));
+}
 
 function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
@@ -83,6 +145,10 @@ export function analyseTimbre(samples: Float32Array, sr: number, size = 2048, ho
   if (bright > 0.4) detected.push({ name: "Bright high-frequency layer (cymbals, distorted guitar or synth)", strength: bright });
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const profile: TimbreProfile = { bass: r2(bass), harmonic: r2(harm), bright: r2(bright), perc: r2(perc), tonal: r2(clamp(tonal)) };
+  const tempo = estimateTempo(samples, sr);
+  if (tempo) profile.bpm = tempo;
+  const chroma = pitchProfile(samples, sr);
+  if (chroma) profile.chroma = chroma;
   if (!detected.length) return { status: "unclear", profile };
   return { status: "found", profile, detected: detected.sort((a, b) => b.strength - a.strength).map((d) => ({ ...d, strength: Math.round(d.strength * 100) / 100 })) };
 }
