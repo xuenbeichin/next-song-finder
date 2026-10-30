@@ -21,7 +21,7 @@ describe("genre similarity", () => {
     const related = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("folk pop"), artist: [] } }))[0]!;
     const other = genreSimilarity(ref, mk({ genres: ["Pop"], style: { recording: tag("dance-pop"), artist: [] } }))[0];
     expect(same).toBeGreaterThan(related);
-    expect(related!).toBeGreaterThan(other);
+    expect(related!).toBeGreaterThan(other!);
   });
   it("non-genre tags are ignored, not guessed", () => {
     const [s] = genreSimilarity(mk({ genres: ["Pop"], style: { recording: tag("female vocals"), artist: [] } }), mk({ genres: ["Pop"] }));
