@@ -40,14 +40,15 @@ async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); } finally { lrcActive--; lrcQueue.shift()?.(); }
 }
 
-async function lrc(url: string): Promise<Response> {
+// LRCLIB often answers a first-time lookup with a brief 503 and succeeds a moment later, so retry quickly.
+async function lrc(url: string, tries = 4): Promise<Response> {
   for (let i = 0; ; i++) {
-    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) });
-    if (res.ok || res.status === 404 || i >= 3) {
+    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    if (res.ok || res.status === 404 || i >= tries - 1) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
       return res;
     }
-    await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    await new Promise((r) => setTimeout(r, 400 * (i + 1)));
   }
 }
 
@@ -55,8 +56,9 @@ async function lrc(url: string): Promise<Response> {
 async function fetchLyrics(title: string, artist: string, durationSec?: number): Promise<LyricInfo | string> {
   const q = new URLSearchParams({ track_name: title, artist_name: artist });
   if (durationSec) q.set("duration", String(durationSec));
-  let res = await lrc(`https://lrclib.net/api/get?${q}`);
-  let j: Record<string, unknown> | null = res.ok ? await res.json() : null;
+  // exact lookup first; if it keeps refusing, the looser search below usually still answers
+  let res = await lrc(`https://lrclib.net/api/get?${q}`, 3).catch(() => null);
+  let j: Record<string, unknown> | null = res?.ok ? await res.json() : null;
   if (!j) {
     // fall back to a looser search
     res = await lrc(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
