@@ -87,6 +87,8 @@ export interface Track {
 export interface Recommendation {
   track: Track;
   scores: DimensionScores;
+  /** false = nothing to compare on for this category, so it's left out of the match (never a mismatch) */
+  known: Record<Dimension, boolean>;
   details: Record<Dimension, CategoryDetail>;
   overall: number;
   explanation: string;
