@@ -9,7 +9,7 @@ import type { LyricInfo, StyleTags } from "./types";
  * Only analysis inputs are stored — never match scores, which are recalculated for every search.
  * Bump VERSION when an analyser changes so old readings are ignored and redone.
  */
-const VERSION = 1;
+const VERSION = 2;
 
 export interface CachedAnalysis {
   lyrics?: LyricInfo;

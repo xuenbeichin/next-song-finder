@@ -110,7 +110,7 @@ const chordSchema = z.union([
   }),
   z.object({ status: z.literal("unclear") }),
 ]);
-const profileSchema = z.object({ bass: unit, harmonic: unit, bright: unit, perc: unit, tonal: unit });
+const profileSchema = z.object({ bass: unit, harmonic: unit, bright: unit, perc: unit, tonal: unit, bpm: z.number().min(40).max(240).optional(), chroma: z.array(unit).length(12).optional() });
 const timbreSchema = z.union([
   z.object({ status: z.literal("found"), detected: z.array(z.object({ name: z.string().max(60), strength: unit })).max(12), profile: profileSchema.optional() }),
   z.object({ status: z.literal("unclear"), profile: profileSchema.optional() }),

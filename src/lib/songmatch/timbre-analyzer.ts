@@ -2,7 +2,7 @@
 import { decodePreview } from "./preview-audio";
 import { analyseTimbre, type TimbreInfo } from "./timbre";
 
-const KEY = "songmatch:timbre:v2";
+const KEY = "songmatch:timbre:v3";
 let cache: Record<string, TimbreInfo> | null = null;
 const inflight = new Map<string, Promise<TimbreInfo>>();
 
