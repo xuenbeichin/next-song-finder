@@ -82,15 +82,15 @@ function Discover() {
 
   // Song details and lyrics are fetched in parallel batches as soon as the candidate list arrives.
   const processTracks = (ts: Track[], live: () => boolean) => {
-    const batches = chunk(ts, 10);
-    void runPool(batches, 3, async (b) => {
+    const batches = chunk(ts, 5);
+    void runPool(batches, 4, async (b) => {
       const got = await dataSource.enrich(b).catch(() => [] as Track[]);
       if (!live()) return;
       const byId = new Map(got.map((t) => [t.id, t]));
       setCandidates((prev) => prev && prev.map((t) => { const e = byId.get(t.id); return e ? { ...e, lyrics: t.lyrics ?? e.lyrics } : t; }));
       setEnriched((s) => { const n = new Set(s); b.forEach((t) => n.add(t.id)); return n; });
     });
-    void runPool(batches, 3, async (b) => {
+    void runPool(batches, 6, async (b) => {
       const todo = b.filter((t) => !t.lyrics);
       const got: Record<string, Track["lyrics"]> = todo.length ? await dataSource.lyrics(todo).catch(() => ({})) : {};
       if (!live()) return;
