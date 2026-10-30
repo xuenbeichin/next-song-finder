@@ -47,7 +47,9 @@ function themeOf(ref: Track, t: Track): Scored {
     return [null, { text: "", confidence: "metadata", basis: LYRIC_BASIS }];
   }
   const shared = b.themes.filter((x) => a.themes.includes(x));
-  const overlap = a.themes.length + b.themes.length ? (2 * shared.length) / (a.themes.length + b.themes.length) : 0.5;
+  // closely related feelings (e.g. loneliness ↔ longing) earn half credit instead of none
+  const near = b.themes.filter((x) => !shared.includes(x)).reduce((n, x) => n + (a.themes.some((y) => !shared.includes(y) && relatedThemes(x, y)) ? 0.5 : 0), 0);
+  const overlap = a.themes.length + b.themes.length ? (2 * (shared.length + near)) / (a.themes.length + b.themes.length) : 0.5;
   const mood = 1 - Math.abs(a.valence - b.valence) / 2;
   const score = overlap * 0.65 + mood * 0.35;
   const cue = shared[0] && b.cues[shared[0]]?.length ? ` (e.g. “${b.cues[shared[0]]!.join("”, “")}”)` : "";
@@ -56,6 +58,12 @@ function themeOf(ref: Track, t: Track): Scored {
     : b.themes.length && a.themes.length ? `Different themes: ${b.themes[0]!.toLowerCase()} vs ${a.themes[0]!.toLowerCase()}.` : "";
   return [pct(score), { text: `${themeText ? `${themeText} ` : ""}Mood: ${moodLabel(b.valence)} vs ${moodLabel(a.valence)}.`, confidence: "estimated", basis: LYRIC_BASIS }];
 }
+
+const RELATED_THEMES: [string, string][] = [
+  ["Loneliness", "Longing & memory"], ["Loneliness", "Heartbreak"], ["Longing & memory", "Heartbreak"],
+  ["Self-doubt & struggle", "Loneliness"], ["Love & romance", "Longing & memory"], ["Hope & healing", "Freedom & escape"],
+];
+const relatedThemes = (x: string, y: string) => RELATED_THEMES.some(([p, q]) => (p === x && q === y) || (p === y && q === x));
 
 /** Broad tempo pockets: close grooves count as matches; half/double time counts as the same pocket. */
 export function grooveScore(a: number, b: number): number {
@@ -113,7 +121,7 @@ function compositionOf(ref: Track, t: Track): Scored {
   return [pct(score), {
     text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Similar loudness"}.`,
     confidence: "estimated",
-    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. ${scanNote} ${chord !== null ? CHORD_BASIS : ""}`.trim(),
+    basis: `Weighs sound texture (45%), instruments (35%), tempo groove (20%) and key & harmony (20%); chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. ${scanNote} ${chord !== null ? CHORD_BASIS : ""}`.trim(),
   }];
 }
 
@@ -144,7 +152,8 @@ const FULL: Evidence = { theme: 1, genre: 1, composition: 1 };
 
 /**
  * Weighted mean over the categories that could actually be compared (missing data is left out, never scored 0),
- * then scaled by how much evidence backs it: from 60% with almost nothing to go on up to 100% with full data.
+ * then scaled by how much evidence backs it: from 45% with almost nothing to go on up to 100% with full data,
+ * so a song missing a whole category can't outrank one compared on everything just by skipping it.
  * So a song judged only on tempo can never outrank songs compared on theme, style and sound.
  * All-zero weights fall back to equal weighting.
  */
@@ -156,7 +165,7 @@ export function weightedScore(scores: DimensionScores, weights: Weights, evidenc
   const all = DIMENSIONS.reduce((s, d) => s + w(d), 0);
   const have = dims.reduce((s, d) => s + w(d) * evidence[d], 0);
   const mean = have > 0 ? dims.reduce((s, d) => s + scores[d] * w(d) * evidence[d], 0) / have : dims.reduce((s, d) => s + scores[d], 0) / dims.length;
-  return Math.round(mean * (0.6 + 0.4 * (have / all)));
+  return Math.round(mean * (0.45 + 0.55 * (have / all)));
 }
 
 function summarize(ref: Track, t: Track, scores: DimensionScores, known: Known): string {
