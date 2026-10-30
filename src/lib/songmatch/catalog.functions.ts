@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
 import { instruments, lyricInfo, styleTagsBatch } from "./open-data.server";
+import { readAnalysis, saveLyrics, saveScans, saveStyle, type CachedAnalysis } from "./analysis-cache.server";
 import type { LyricInfo, StyleTags, Track } from "./types";
 
 const idSchema = z.object({ id: z.string().regex(/^\d{1,15}$/) });
@@ -13,13 +14,36 @@ const trackSchema = z.object({
   artistId: z.string().regex(/^\d{1,15}$/),
 }).passthrough();
 
+type LyricItem = { id: string; title: string; artist: string; durationSec?: number | undefined };
+
+/** Lyric readings: shared cache first, then a fresh lookup. Songs whose lookup failed temporarily are left out. */
+async function lyricsFor(items: LyricItem[]): Promise<Record<string, LyricInfo>> {
+  const cached = await readAnalysis(items.map((i) => i.id));
+  const out: Record<string, LyricInfo> = {};
+  const fresh: Record<string, LyricInfo> = {};
+  await Promise.all(items.map(async (i) => {
+    const hit = cached[i.id]?.lyrics;
+    if (hit) { out[i.id] = hit; return; }
+    const got = await lyricInfo(i.title, i.artist, i.durationSec);
+    if (got) { out[i.id] = got; fresh[i.id] = got; }
+  }));
+  await saveLyrics(fresh);
+  return out;
+}
+
 export const searchCatalog = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ q: z.string().trim().min(1).max(120) }).parse(d))
   .handler(async ({ data }): Promise<Track[]> => dz.search(data.q));
 
+/** Reference song with details and its lyric reading (missing lyrics stay undefined so the page can retry). */
 export const getCatalogTrack = createServerFn({ method: "GET" })
   .inputValidator((d) => idSchema.parse(d))
-  .handler(async ({ data }): Promise<Track | null> => dz.track(data.id));
+  .handler(async ({ data }): Promise<Track | null> => {
+    const t = await dz.track(data.id);
+    if (!t) return null;
+    const l = await lyricsFor([{ id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec }]);
+    return { ...t, lyrics: l[t.id] };
+  });
 
 export const getChart = createServerFn({ method: "GET" }).handler(async (): Promise<Track[]> => dz.chart());
 
@@ -43,17 +67,61 @@ export const getLyricInfo = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z.object({ items: z.array(z.object({ id: z.string().max(20), title: z.string().max(300), artist: z.string().max(300), durationSec: z.number().optional() })).max(10) }).parse(d),
   )
-  .handler(async ({ data }): Promise<Record<string, LyricInfo>> => {
-    const out = await Promise.all(data.items.map(async (i) => [i.id, await lyricInfo(i.title, i.artist, i.durationSec)] as const));
-    return Object.fromEntries(out);
-  });
+  .handler(async ({ data }): Promise<Record<string, LyricInfo>> => lyricsFor(data.items));
 
-/** Community style tags for up to 100 recordings (by ISRC), fetched in a few batched requests. */
+/** Community style tags for up to 100 recordings (by ISRC). Songs whose lookup failed are left out. */
 export const getStyleTags = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ items: z.array(z.object({ id: z.string().max(20), isrc: z.string().regex(/^[A-Z0-9]{12}$/i) })).max(100) }).parse(d))
   .handler(async ({ data }): Promise<Record<string, StyleTags | null>> => {
-    const byIsrc = await styleTagsBatch(data.items.map((i) => i.isrc));
-    return Object.fromEntries(data.items.map((i) => [i.id, byIsrc[i.isrc.toUpperCase()] ?? null]));
+    const cached = await readAnalysis(data.items.map((i) => i.id));
+    const out: Record<string, StyleTags | null> = {};
+    const todo = data.items.filter((i) => {
+      const c = cached[i.id];
+      if (c && "style" in c) { out[i.id] = c.style ?? null; return false; }
+      return true;
+    });
+    if (todo.length) {
+      const byIsrc = await styleTagsBatch(todo.map((i) => i.isrc));
+      const fresh: Record<string, StyleTags | null> = {};
+      for (const i of todo) {
+        const k = i.isrc.toUpperCase();
+        if (k in byIsrc) fresh[i.id] = out[i.id] = byIsrc[k] ?? null;
+      }
+      await saveStyle(fresh);
+    }
+    return out;
+  });
+
+/** Everything already analysed for these songs (any visitor), so finished work is never repeated. */
+export const getCachedAnalysis = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ ids: z.array(z.string().regex(/^\d{1,15}$/)).max(120) }).parse(d))
+  .handler(async ({ data }): Promise<Record<string, CachedAnalysis>> => readAnalysis(data.ids));
+
+const unit = z.number().min(0).max(1);
+const chordSchema = z.union([
+  z.object({
+    status: z.literal("found"),
+    key: z.string().max(12),
+    mode: z.enum(["major", "minor"]),
+    chords: z.array(z.string().max(8)).max(64),
+    numerals: z.array(z.string().max(8)).max(64),
+    pattern: z.string().max(60).nullable(),
+    clarity: z.number().min(0).max(1),
+  }),
+  z.object({ status: z.literal("unclear") }),
+]);
+const profileSchema = z.object({ bass: unit, harmonic: unit, bright: unit, perc: unit, tonal: unit });
+const timbreSchema = z.union([
+  z.object({ status: z.literal("found"), detected: z.array(z.object({ name: z.string().max(60), strength: unit })).max(12), profile: profileSchema.optional() }),
+  z.object({ status: z.literal("unclear"), profile: profileSchema.optional() }),
+]);
+
+/** Stores preview scans made in the browser (validated; the first reading per song is kept). */
+export const savePreviewScans = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ items: z.array(z.object({ id: z.string().regex(/^\d{1,15}$/), chords: chordSchema, timbre: timbreSchema })).max(40) }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    await saveScans(data.items as Parameters<typeof saveScans>[0]);
+    return { ok: true };
   });
 
 export const getInspiredBy = createServerFn({ method: "POST" })
