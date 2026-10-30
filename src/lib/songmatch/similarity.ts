@@ -13,6 +13,7 @@ import {
 import { moodLabel } from "./lyric-themes";
 import { listenWhen } from "./listen-when";
 import { chordSimilarity, mainLoop } from "./chords";
+import { pitchSimilarity } from "./timbre";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const pct = (x: number) => Math.round(clamp01(x) * 100);
@@ -86,9 +87,16 @@ function compositionOf(ref: Track, t: Track): Scored {
     const inst = keys.reduce((s, k, i) => s + wts[i]! * near(pa[k], pb[k]), 0) / wts.reduce((s, x) => s + x, 0);
     parts.push({ name: "instruments", w: 35, score: inst, note: `instruments ${pct(inst)}% (${level(pb.bass)} bass, ${level(pb.harmonic)} keys/guitar/synth)` });
   }
-  if (ref.bpm && t.bpm) {
-    const g = grooveScore(ref.bpm, t.bpm);
-    parts.push({ name: "tempo groove", w: 20, score: g, note: `${Math.round(t.bpm)} vs ${Math.round(ref.bpm)} BPM${g >= 0.85 ? " (same groove)" : ""}` });
+  // catalog tempo first; otherwise the tempo measured from the preview
+  const ba = ref.bpm ?? pa?.bpm, bb = t.bpm ?? pb?.bpm;
+  if (ba && bb) {
+    const g = grooveScore(ba, bb);
+    parts.push({ name: "tempo groove", w: 20, score: g, note: `${Math.round(bb)} vs ${Math.round(ba)} BPM${g >= 0.85 ? " (same groove)" : ""}` });
+  }
+  // key & harmony fingerprint from the preview: catches shared keys/progressions even when single chords are unclear
+  if (pa?.chroma && pb?.chroma) {
+    const h = pitchSimilarity(pa.chroma, pb.chroma);
+    parts.push({ name: "harmony", w: 20, score: h, note: `harmony ${pct(h)}%` });
   }
   const chord = chordSimilarity(ref.chords, t.chords);
   if (chord !== null && t.chords?.status === "found") {

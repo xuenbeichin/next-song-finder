@@ -67,6 +67,13 @@ function familyOverlap(a: Map<Family, number>, b: Map<Family, number>): number {
   return total ? inter / total : 0;
 }
 
+/** Share of `thin`'s family weight that also appears in `rich`. */
+function coverage(thin: Map<Family, number>, rich: Map<Family, number>): number {
+  let inter = 0, total = 0;
+  for (const [f, w] of thin) { inter += Math.min(w, rich.get(f) ?? 0) ; total += w; }
+  return total ? inter / total : 0;
+}
+
 const BROAD_CAP = 0.5;
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).slice(0, n).map((s) => s.key);
@@ -87,7 +94,11 @@ export function genreSimilarity(ref: Track, t: Track): [number | null, CategoryD
   const broad = familyOverlap(a.families, b.families);
   const sharedFam = [...a.families.keys()].filter((f) => b.families.has(f));
   if (!a.styles.length || !b.styles.length) {
-    const score = broad * BROAD_CAP;
+    // The side with only broad labels can't contradict the other's finer detail: judge how well
+    // its broad families are covered by the richer side ("Pop" fits inside C-Pop/Mandopop), still capped at 50%.
+    const thin = a.styles.length ? b.families : b.styles.length ? a.families : null;
+    const rich = thin === b.families ? a.families : b.families;
+    const score = thin ? Math.max(broad, coverage(thin, rich)) * BROAD_CAP : broad * BROAD_CAP;
     const text = sharedFam.length
       ? `Both broadly ${list(sharedFam)}.`
       : "Different broad genres.";
