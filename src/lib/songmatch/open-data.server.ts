@@ -68,7 +68,7 @@ async function lrc(url: string, tries = 5): Promise<Response> {
     }
     const after = Number(res.headers.get("retry-after"));
     const ms = Number.isFinite(after) && after > 0 ? Math.min(after, 10) * 1000 : 500 * (i + 1);
-    if (res.status === 429) lrcPauseUntil = Math.max(lrcPauseUntil, Date.now() + ms);
+    if (res.status === 429 || res.status === 503) lrcPauseUntil = Math.max(lrcPauseUntil, Date.now() + ms);
     await sleep(ms);
   }
 }
