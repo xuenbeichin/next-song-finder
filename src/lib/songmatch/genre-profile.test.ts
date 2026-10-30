@@ -13,7 +13,7 @@ describe("genre similarity", () => {
   it("shared broad Pop with conflicting specific styles stays low", () => {
     const a = mk({ genres: ["Pop"], style: { recording: [], artist: tag("indie pop", "singer-songwriter", "folk pop") } });
     const b = mk({ genres: ["Pop"], style: { recording: [], artist: tag("contemporary r&b", "pop soul", "adult contemporary") } });
-    expect(genreSimilarity(a, b)[0]).toBeLessThan(50);
+    expect(genreSimilarity(a, b)[0]!).toBeLessThan(50);
   });
   it("exact shared specific styles beat related ones, which beat unrelated", () => {
     const ref = mk({ genres: ["Pop"], style: { recording: tag("indie pop"), artist: [] } });

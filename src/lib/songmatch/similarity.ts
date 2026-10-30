@@ -151,7 +151,7 @@ function summarize(ref: Track, t: Track, scores: DimensionScores, known: Known):
     ? `About ${list(t.lyrics.themes.slice(0, 2).map((x) => x.toLowerCase()))}, ${moodLabel(t.lyrics.valence)}. `
     : t.lyrics?.status === "instrumental" ? "Instrumental. " : "";
   const prefix = about + (ref.artistId === t.artistId ? "Same artist. " : "");
-  if (!best) return prefix.trim();
+  if (!best || !worst) return prefix.trim();
   const tail = worst !== best && scores[worst] < 45 ? `; ${DIMENSION_LABELS[worst].toLowerCase()} differs` : "";
   return `${prefix}Closest on ${DIMENSION_LABELS[best].toLowerCase()}${tail}.`;
 }

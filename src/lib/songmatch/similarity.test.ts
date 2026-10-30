@@ -18,17 +18,17 @@ describe("similarity", () => {
     const d = categoryBreakdown(ref, mk({ id: "2", artistId: "10", relatedRank: -1, genres: ["Rock"] })).details;
     expect(d.genre.confidence).toBe("metadata");
   });
-  it("unknown sound details score 0 instead of being invented", () => {
-    expect(categoryBreakdown(ref, mk({ id: "2" })).scores.composition).toBe(0);
+  it("unknown sound details are left out instead of being invented", () => {
+    expect(categoryBreakdown(ref, mk({ id: "2" })).known.composition).toBe(false);
   });
   it("exclude-ref removes the original artist", () => {
     const recs = recommend(ref, [mk({ id: "2", artistId: "10", relatedRank: -1 }), mk({ id: "3", artistId: "11", relatedRank: 0 })], DEFAULT_WEIGHTS);
     const out = applyFilters(recs, { ...DEFAULT_FILTERS, artistMode: "exclude-ref" }, ref);
     expect(out.map((r) => r.track.id)).toEqual(["3"]);
   });
-  it("theme is unknown (0) when either song has no lyrics", () => {
+  it("theme is left out (not a mismatch) when either song has no lyrics", () => {
     const withLyrics = { status: "found" as const, themes: ["Heartbreak"], valence: -0.5, cues: {} };
-    expect(categoryBreakdown({ ...ref, lyrics: withLyrics }, mk({ id: "2", lyrics: { status: "missing" } })).scores.theme).toBe(0);
+    expect(categoryBreakdown({ ...ref, lyrics: withLyrics }, mk({ id: "2", lyrics: { status: "missing" } })).known.theme).toBe(false);
   });
   it("shared lyrical themes and mood score higher than different ones", () => {
     const r = { ...ref, lyrics: { status: "found" as const, themes: ["Heartbreak", "Loneliness"], valence: -0.6, cues: {} } };
