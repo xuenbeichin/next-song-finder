@@ -47,12 +47,20 @@ async function lrcSlot<T>(fn: () => Promise<T>): Promise<T> {
 
 // When LRCLIB says "slow down" (429/503 with Retry-After), every lookup pauses together instead of piling on.
 let lrcPauseUntil = 0;
+// Space request starts out a little so bursts don't trigger "slow down" in the first place.
+let lrcNext = 0;
+function lrcPace(): Promise<void> {
+  const now = Date.now(), at = Math.max(now, lrcNext);
+  lrcNext = at + 180;
+  return at > now ? sleep(at - now) : Promise.resolve();
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function lrc(url: string, tries = 5): Promise<Response> {
   for (let i = 0; ; i++) {
     const wait = lrcPauseUntil - Date.now();
     if (wait > 0) await sleep(wait);
+    await lrcPace();
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok || res.status === 404 || i >= tries - 1) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
