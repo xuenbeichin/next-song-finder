@@ -80,7 +80,6 @@ const top = (p: GenreProfile, n = 3) => [...p.styles].sort((x, y) => y.w - x.w).
 /** null = no genre data on one side, so genre is left out of the match rather than counted as a mismatch. */
 export function genreSimilarity(ref: Track, t: Track): [number | null, CategoryDetail] {
   const a = genreProfile(ref), b = genreProfile(t);
-  const sources = Array.from(new Set([...a.sources, ...b.sources]));
   const basis = "Based on broad genre labels and listener style tags.";
   if (!a.families.size && !a.styles.length || !b.families.size && !b.styles.length) {
     return [null, { text: "", confidence: "metadata", basis }];
@@ -97,12 +96,10 @@ export function genreSimilarity(ref: Track, t: Track): [number | null, CategoryD
   const spec = (directed(a.styles, b.styles) + directed(b.styles, a.styles)) / 2;
   const score = 0.2 * broad + 0.8 * spec;
   const shared = a.styles.filter((s) => b.styles.some((y) => y.key === s.key)).map((s) => s.key);
-  const artistOnly = [...a.styles, ...b.styles].every((s) => s.source === "artist");
   let text: string;
   if (shared.length) text = `Both tagged ${shared.slice(0, 3).join(", ")}.`;
   else if (spec >= 0.5) text = `Related styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
   else text = `${sharedFam.length ? `Both broadly ${sharedFam[0]}, but ` : ""}different styles: ${top(b, 2).join(", ")} vs ${top(a, 2).join(", ")}.`;
-  void artistOnly;
   return [Math.round(score * 100), { text, confidence: "metadata", basis }];
 }
 
