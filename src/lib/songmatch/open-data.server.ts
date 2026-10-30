@@ -54,7 +54,7 @@ function lrcPace(): Promise<void> {
   lrcNext = at + 180;
   return at > now ? sleep(at - now) : Promise.resolve();
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function lrc(url: string, tries = 5): Promise<Response> {
   for (let i = 0; ; i++) {
