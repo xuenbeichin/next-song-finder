@@ -29,20 +29,21 @@ export function foundVia(t: Track): string {
 
 const genreOf = genreSimilarity;
 
-const LYRIC_BASIS = "The song's lyrics were scanned for theme words and positive/negative language. Nothing was listened to; it's a word-based reading.";
+const LYRIC_BASIS = "Compares what each song's lyrics are about and their overall mood.";
 
-function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
+/** A score of null means there's nothing to compare on, so the category is left out (never a mismatch). */
+type Scored = [number | null, CategoryDetail];
+
+function themeOf(ref: Track, t: Track): Scored {
   const a = ref.lyrics, b = t.lyrics;
   if (a?.status === "instrumental" && b?.status === "instrumental") {
-    return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Marked instrumental in the lyrics data." }];
+    return [100, { text: "Both are instrumental.", confidence: "metadata", basis: "Both songs are instrumental." }];
   }
-  if (!a || !b) {
-    return [0, { text: "Reading lyrics…", confidence: "metadata", basis: LYRIC_BASIS }];
+  if ((a?.status === "instrumental" && b?.status === "found") || (b?.status === "instrumental" && a?.status === "found")) {
+    return [15, { text: a?.status === "instrumental" ? "A song with lyrics, unlike the instrumental original." : "Instrumental, unlike the original.", confidence: "metadata", basis: LYRIC_BASIS }];
   }
-  if (a.status !== "found" || b.status !== "found") {
-    const who = a.status !== "found" ? "the original" : "this song";
-    const why = (a.status !== "found" ? a : b).status === "instrumental" ? "is instrumental" : "has no lyrics in the open lyrics database";
-    return [0, { text: `Theme unknown: ${who} ${why}.`, confidence: "metadata", basis: LYRIC_BASIS }];
+  if (a?.status !== "found" || b?.status !== "found") {
+    return [null, { text: "", confidence: "metadata", basis: LYRIC_BASIS }];
   }
   const shared = b.themes.filter((x) => a.themes.includes(x));
   const overlap = a.themes.length + b.themes.length ? (2 * shared.length) / (a.themes.length + b.themes.length) : 0.5;
@@ -51,8 +52,8 @@ function themeOf(ref: Track, t: Track): [number, CategoryDetail] {
   const cue = shared[0] && b.cues[shared[0]]?.length ? ` (e.g. “${b.cues[shared[0]]!.join("”, “")}”)` : "";
   const themeText = shared.length
     ? `Both about ${list(shared.map((x) => x.toLowerCase()))}${cue}.`
-    : b.themes.length ? `Different themes: ${b.themes[0]!.toLowerCase()} vs ${a.themes[0]?.toLowerCase() ?? "no clear theme"}.` : "No clear lyrical theme found.";
-  return [pct(score), { text: `${themeText} Mood: ${moodLabel(b.valence)} vs ${moodLabel(a.valence)}.`, confidence: "estimated", basis: LYRIC_BASIS }];
+    : b.themes.length && a.themes.length ? `Different themes: ${b.themes[0]!.toLowerCase()} vs ${a.themes[0]!.toLowerCase()}.` : "";
+  return [pct(score), { text: `${themeText ? `${themeText} ` : ""}Mood: ${moodLabel(b.valence)} vs ${moodLabel(a.valence)}.`, confidence: "estimated", basis: LYRIC_BASIS }];
 }
 
 /** Broad tempo pockets: close grooves count as matches; half/double time counts as the same pocket. */
@@ -73,7 +74,7 @@ const level = (x: number) => (x >= 0.6 ? "strong" : x >= 0.3 ? "some" : "little"
  * Chords add a small extra part; loudness is only a 5% tie-breaker.
  * Missing parts are left out and the rest re-weighted — never counted as a mismatch.
  */
-function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
+function compositionOf(ref: Track, t: Track): Scored {
   const parts: { name: string; w: number; score: number; note: string }[] = [];
   const pa = ref.timbre?.profile, pb = t.timbre?.profile;
   if (pa && pb) {
@@ -97,57 +98,61 @@ function compositionOf(ref: Track, t: Track): [number, CategoryDetail] {
   if (typeof ref.gain === "number" && typeof t.gain === "number") {
     parts.push({ name: "loudness", w: 5, score: clamp01(1 - Math.abs(ref.gain - t.gain) / 8), note: "" });
   }
-  if (!parts.length) {
-    return [0, { text: "Composition details unknown for this song.", confidence: "metadata", basis: "No preview scan, tempo or loudness is available for it." }];
-  }
+  if (!parts.length) return [null, { text: "", confidence: "metadata", basis: "" }];
   const W = parts.reduce((s, p) => s + p.w, 0);
   const score = parts.reduce((s, p) => s + p.w * p.score, 0) / W;
-  const scanned = !!(pa && pb);
-  const scanNote = scanned
-    ? "Sound texture and instruments are estimated by SongMatch from each 30-second preview (broad sound families, not exact instruments)."
-    : `Sound texture for ${!pa ? "the original" : "this song"} isn't scanned yet or couldn't be read, so it's left out (not counted as a mismatch).`;
+  const scanNote = pa && pb ? "Sound texture and instruments are estimated from each 30-second preview (broad sound families, not exact instruments)." : "";
   return [pct(score), {
-    text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Only loudness could be compared"}.`,
+    text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Similar loudness"}.`,
     confidence: "estimated",
-    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. ${scanNote} ${chord !== null ? CHORD_BASIS : chordGap(ref, t)}`,
+    basis: `Weighs sound texture (45%), instruments (35%) and tempo groove (20%) most; chords add a little and loudness is only a tie-breaker. Close tempos count as the same groove. ${scanNote} ${chord !== null ? CHORD_BASIS : ""}`.trim(),
   }];
 }
 
-export const CHORD_BASIS = "Chords and key are estimated by SongMatch from each song's 30-second preview (pitch analysis of the audio clip), so they can be wrong — especially with heavy distortion or no clear harmony.";
-function chordGap(ref: Track, t: Track) {
-  const side = ref.chords?.status !== "found" ? ref.chords : t.chords;
-  const who = ref.chords?.status !== "found" ? "the original" : "this song";
-  if (!side) return `Chords for ${who} are still being estimated; this isn't counted against the match.`;
-  return `Chords for ${who} couldn't be estimated from its preview, so chords are left out of this score (not counted as a mismatch).`;
-}
+export const CHORD_BASIS = "Chords and key are estimated from each song's 30-second preview (pitch analysis of the audio clip).";
 
 
 export function categoryBreakdown(ref: Track, t: Track) {
   const [genre, gd] = genreOf(ref, t);
   const [theme, td] = themeOf(ref, t);
   const [composition, cd] = compositionOf(ref, t);
-  const scores: DimensionScores = { theme, genre, composition };
-  return { scores, details: { theme: td, genre: gd, composition: cd } };
+  const known: Known = { theme: theme !== null, genre: genre !== null, composition: composition !== null };
+  const scores: DimensionScores = { theme: theme ?? 0, genre: genre ?? 0, composition: composition ?? 0 };
+  return { scores, known, details: { theme: td, genre: gd, composition: cd } };
 }
 
-/** Weighted mean of category scores. All-zero weights fall back to equal weighting. */
-export function weightedScore(scores: DimensionScores, weights: Weights): number {
+export type Known = Record<Dimension, boolean>;
+const ALL_KNOWN: Known = { theme: true, genre: true, composition: true };
+
+/**
+ * Weighted mean over the categories that could actually be compared. Categories without data are left out,
+ * and the result is eased down a little (up to 15%) by how much of your priority they carried, so a song
+ * judged on less evidence never outranks an equally close song judged on everything.
+ * All-zero weights fall back to equal weighting.
+ */
+export function weightedScore(scores: DimensionScores, weights: Weights, known: Known = ALL_KNOWN): number {
+  const dims = DIMENSIONS.filter((d) => known[d]);
+  if (!dims.length) return 0;
   const total = DIMENSIONS.reduce((s, d) => s + weights[d], 0);
-  if (total === 0) return Math.round(DIMENSIONS.reduce((s, d) => s + scores[d], 0) / DIMENSIONS.length);
-  return Math.round(DIMENSIONS.reduce((s, d) => s + scores[d] * weights[d], 0) / total);
+  const w = (d: Dimension) => (total === 0 ? 1 : weights[d]);
+  const all = DIMENSIONS.reduce((s, d) => s + w(d), 0);
+  const have = dims.reduce((s, d) => s + w(d), 0);
+  const mean = have > 0 ? dims.reduce((s, d) => s + scores[d] * w(d), 0) / have : dims.reduce((s, d) => s + scores[d], 0) / dims.length;
+  return Math.round(mean * (0.85 + 0.15 * (have / all)));
 }
 
-function summarize(ref: Track, t: Track, scores: DimensionScores): string {
-  const sorted = [...DIMENSIONS].sort((a, b) => scores[b] - scores[a]);
-  const best = sorted[0] as Dimension;
-  const worst = sorted[sorted.length - 1] as Dimension;
+function summarize(ref: Track, t: Track, scores: DimensionScores, known: Known): string {
+  const sorted = DIMENSIONS.filter((d) => known[d]).sort((a, b) => scores[b] - scores[a]);
+  const best = sorted[0];
+  const worst = sorted[sorted.length - 1] ?? best;
   const about = t.lyrics?.status === "found" && t.lyrics.about
     ? `${t.lyrics.about.replace(/\.?$/, ".")} `
     : t.lyrics?.status === "found" && t.lyrics.themes.length
     ? `About ${list(t.lyrics.themes.slice(0, 2).map((x) => x.toLowerCase()))}, ${moodLabel(t.lyrics.valence)}. `
     : t.lyrics?.status === "instrumental" ? "Instrumental. " : "";
   const prefix = about + (ref.artistId === t.artistId ? "Same artist. " : "");
-  const tail = scores[worst] < 45 ? `; ${DIMENSION_LABELS[worst].toLowerCase()} differs` : "";
+  if (!best) return prefix.trim();
+  const tail = worst !== best && scores[worst] < 45 ? `; ${DIMENSION_LABELS[worst].toLowerCase()} differs` : "";
   return `${prefix}Closest on ${DIMENSION_LABELS[best].toLowerCase()}${tail}.`;
 }
 
@@ -156,13 +161,14 @@ export function recommend(ref: Track, candidates: Track[], weights: Weights): Re
   return candidates
     .filter((t) => t.id !== ref.id)
     .map((t) => {
-      const { scores, details } = categoryBreakdown(ref, t);
+      const { scores, known, details } = categoryBreakdown(ref, t);
       return {
         track: t,
         scores,
+        known,
         details,
-        overall: weightedScore(scores, weights),
-        explanation: summarize(ref, t, scores),
+        overall: weightedScore(scores, weights, known),
+        explanation: summarize(ref, t, scores, known),
         foundVia: foundVia(t),
         listenWhen: listenWhen(t, usedLines),
         sameArtist: t.artistId === ref.artistId,
@@ -174,6 +180,9 @@ export const popularityTier = (p: number) => (p < 35 ? "Underground" : p < 65 ? 
 
 export const rankScore = (r: Recommendation, preferUnderground: boolean) =>
   r.overall + (preferUnderground ? (100 - r.track.popularity) * 0.2 : 0);
+
+/** Category score for sorting; songs that couldn't be compared on it go last. */
+const dim = (r: Recommendation, d: Dimension) => (r.known[d] ? r.scores[d] : -1);
 
 export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Recommendation[] {
   const out = recs.filter((r) => {
@@ -187,9 +196,9 @@ export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Re
   });
   const by: Record<Filters["sort"], (a: Recommendation, b: Recommendation) => number> = {
     best: (a, b) => rankScore(b, f.preferUnderground) - rankScore(a, f.preferUnderground),
-    genre: (a, b) => b.scores.genre - a.scores.genre,
-    theme: (a, b) => b.scores.theme - a.scores.theme,
-    composition: (a, b) => b.scores.composition - a.scores.composition,
+    genre: (a, b) => dim(b, "genre") - dim(a, "genre"),
+    theme: (a, b) => dim(b, "theme") - dim(a, "theme"),
+    composition: (a, b) => dim(b, "composition") - dim(a, "composition"),
     underground: (a, b) => a.track.popularity - b.track.popularity,
     popular: (a, b) => b.track.popularity - a.track.popularity,
     newest: (a, b) => (b.track.year ?? 0) - (a.track.year ?? 0),
