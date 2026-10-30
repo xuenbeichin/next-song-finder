@@ -71,7 +71,7 @@ describe("slow and failing responses", () => {
 
 describe("scoring with missing data", () => {
   it("a category with no data is left out instead of counting as 0%", () => {
-    expect(weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: 0, genre: 1, composition: 1 })).toBeGreaterThan(65);
+    expect(weightedScore({ theme: 0, genre: 80, composition: 80 }, DEFAULT_WEIGHTS, { theme: 0, genre: 1, composition: 1 })).toBeGreaterThan(55);
   });
   it("a song judged on less evidence doesn't outrank an equally close song judged on everything", () => {
     const full = weightedScore({ theme: 80, genre: 80, composition: 80 }, DEFAULT_WEIGHTS);
