@@ -11,7 +11,8 @@ import { Instruments, ResultCard, SaveButton } from "@/components/songmatch/Resu
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import type { DiscoveryResponse } from "@/lib/songmatch/discovery";
 import { discoveryQuery } from "@/lib/songmatch/discovery-query";
 import { SCORING_VERSION, normalizedGenres } from "@/lib/songmatch/discovery";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
@@ -56,6 +57,7 @@ export const Route = createFileRoute("/")({
 });
 
 const PAGE = 10;
+const PROCESSING: DiscoveryResponse = { status: "processing", pct: 0, snapshot: null };
 
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
@@ -89,7 +91,11 @@ function Discover() {
   const previousSelection = useRef(selection);
   const applicableRevision = previousSelection.current === selection ? revision : undefined;
   const query = discoveryQuery(ref, extraGenres, applicableRevision);
-  const shared = useSuspenseQuery(query);
+  // Only the loader's query may suspend: genre filters come from this device's saved settings after hydration,
+  // and suspending on that different key mid-hydration blanks the page.
+  const base = useSuspenseQuery(discoveryQuery(ref, [], revision));
+  const extra = useQuery({ ...query, enabled: !!extraKey });
+  const shared = { data: extraKey ? (extra.data ?? PROCESSING) : base.data };
   const snapshot = shared.data.snapshot;
   const ready = !!snapshot && snapshot.scoringVersion === SCORING_VERSION;
   const candidates = snapshot?.candidates ?? null;
