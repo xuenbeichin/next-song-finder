@@ -1,6 +1,8 @@
 import { readLyrics } from "./lyric-themes";
 import { aiReadLyrics } from "./ai-lyrics.server";
 import type { LyricInfo, StyleTags } from "./types";
+import { GatewayError } from "@lovable.dev/ai-gateway";
+import { ProcessingPaused, providerPace } from "./provider-pacing.server";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
 const lyricCache = new Map<string, Promise<LyricInfo | null>>();
@@ -15,6 +17,8 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
   if (!p) {
     // Only the LRCLIB download is queued; the AI reading runs outside the queue so it never blocks other songs.
     p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).then(readText).catch((e) => {
+      lyricCache.delete(key);
+      if (e instanceof GatewayError || e instanceof ProcessingPaused) throw e;
       console.error("Lyrics lookup failed", title, String(e));
       return null;
     }).then((r) => { if (!r) lyricCache.delete(key); return r; }); // temporary failure: try again next time
@@ -27,7 +31,7 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
     if (typeof r !== "string") return r;
     const words = readLyrics(r);
     // AI reading handles any language and metaphors; one retry, then the word list if it found anything.
-    const ai = (await aiReadLyrics(r, title, artist)) ?? (await aiReadLyrics(r, title, artist));
+    const ai = await aiReadLyrics(r, title, artist);
     if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: words.cues, about: ai.about, basis: "ai" };
     if (words.themes.length) return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
     // The reading didn't work (e.g. non-English lyrics and the AI step failed): not a real answer, so retry later.
@@ -61,6 +65,7 @@ async function lrc(url: string, tries = 5): Promise<Response> {
     const wait = lrcPauseUntil - Date.now();
     if (wait > 0) await sleep(wait);
     await lrcPace();
+    await providerPace("lyrics", 180);
     const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok || res.status === 404 || i >= tries - 1) {
       if (!res.ok && res.status !== 404) throw new Error(`LRCLIB ${res.status}`);
@@ -128,7 +133,7 @@ async function fetchInstruments(isrc: string): Promise<Credits | null> {
       }
     }
     const recs = j.recordings ?? [];
-    return { instruments: [...set], recordingId: recs.length === 1 ? recs[0]!.id : null };
+    return { instruments: [...set], recordingId: recs.length === 1 ? recs[0]?.id ?? null : null };
   } catch (e) {
     console.error("Instrument lookup failed", e);
     mbCache.delete(isrc);
@@ -147,9 +152,11 @@ const chunk = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.lengt
 async function mbSearch<T>(path: string): Promise<T | null> {
   await mbWait();
   try {
+    await providerPace("styles", 1100);
     const res = await fetch(`https://musicbrainz.org/ws/2/${path}`, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
     return res.ok ? ((await res.json()) as T) : null;
   } catch (e) {
+    if (e instanceof ProcessingPaused) throw e;
     console.error("Style tag lookup failed", String(e));
     return null;
   }
@@ -189,7 +196,7 @@ export async function styleTagsBatch(isrcList: string[]): Promise<Record<string,
     const recs = recsByIsrc.get(i);
     styleCache.set(i, recs?.length ? {
       recording: merge(recs.map((r) => r.tags ?? [])),
-      artist: merge(recs[0]!["artist-credit"]?.map((c) => artistTagCache.get(c.artist?.id ?? "") ?? []) ?? []),
+      artist: merge(recs[0]?.["artist-credit"]?.map((c) => artistTagCache.get(c.artist?.id ?? "") ?? []) ?? []),
     } : null);
   }
   if (styleCache.size > 5000) styleCache.delete(styleCache.keys().next().value as string);

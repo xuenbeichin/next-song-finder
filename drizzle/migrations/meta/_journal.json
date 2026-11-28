@@ -8,6 +8,27 @@
       "when": 1793357532801,
       "tag": "0000_create_song_analysis",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795867928385,
+      "tag": "0001_shared_song_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795868056227,
+      "tag": "0002_public_discovery_progress",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795868380660,
+      "tag": "0003_enable_song_processing_webhooks",
+      "breakpoints": true
     }
   ]
 }

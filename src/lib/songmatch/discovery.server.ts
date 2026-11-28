@@ -1,0 +1,250 @@
+import { GatewayError } from "@lovable.dev/ai-gateway";
+import type { Database } from "@/integrations/supabase/types";
+import { assertOk, inputHash, json, publicReader } from "./backend-storage.server";
+import { readAnalysis } from "./analysis-cache.server";
+import * as catalog from "./deezer.server";
+import { lyricInfo, styleTagsBatch } from "./open-data.server";
+import { previewAnalysis } from "./preview-analysis.server";
+import { ProcessingPaused } from "./provider-pacing.server";
+import { ANALYSIS_CHECKS, checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION,
+  normalizedGenres, reusableChecks, SCORING_VERSION, type AnalysisChecks, type DiscoveryResponse } from "./discovery";
+import type { Track } from "./types";
+
+type FeatureRow = Database["public"]["Tables"]["song_features"]["Row"];
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const now = () => new Date().toISOString();
+const due = (value: string) => Date.parse(value) <= Date.now();
+const parsed = <T>(value: unknown) => value as T;
+
+export async function discoveryStatus(id: string, genres: string[], revision?: string): Promise<DiscoveryResponse> {
+  const reader = publicReader(), key = discoveryKey(id, genres);
+  const snapshots = reader.from("song_discovery_snapshots").select("revision,scoring_version,payload").eq("discovery_key", key);
+  const snapshotQuery = revision ? snapshots.eq("revision", revision) : snapshots.order("created_at", { ascending: false }).limit(1);
+  const [{ data: rows, error }, progress] = await Promise.all([
+    snapshotQuery,
+    reader.from("song_discovery").select("status,progress,latest_revision").eq("discovery_key", key).maybeSingle(),
+  ]);
+  assertOk(error); assertOk(progress.error);
+  const row = rows?.[0];
+  if (row) {
+    const contents = parsed<{ reference: Track; candidates: Track[] }>(row.payload);
+    return { status: "ready", pct: 100, snapshot: { revision: row.revision, scoringVersion: row.scoring_version, ...contents } };
+  }
+  if (revision || progress.data?.status === "paused") return { status: "unavailable", pct: progress.data?.progress ?? 0, snapshot: null };
+  return { status: "processing", pct: progress.data?.progress ?? 0, snapshot: null };
+}
+
+/** Inputs are IDs, never caller-authored tracks, features, URLs or processing settings. */
+export async function enqueueDiscovery(id: string, genres: string[], secret: string | undefined) {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const key = discoveryKey(id, genres);
+  const existing = await db.from("song_discovery").select("status,refresh_after,updated_at").eq("discovery_key", key).maybeSingle();
+  assertOk(existing.error);
+  const row = existing.data;
+  if (row && (row.status !== "ready" || !due(row.refresh_after))) {
+    // A fresh user request can wake a recoverable expired lease, but never unpause provider denials.
+    await db.rpc("songmatch_wake");
+    return;
+  }
+  const track = await catalog.track(id);
+  if (!track) throw new Error("Song unavailable");
+  const count = await db.from("song_discovery").select("discovery_key", { count: "exact", head: true }).in("status", ["queued", "running", "retry"]);
+  assertOk(count.error);
+  if ((count.count ?? 0) >= 32) throw new Error("Discovery queue is busy");
+  if (secret) {
+    // Fixed same-project callback. It becomes available when this version is published.
+    const settings = await db.from("song_processing_control").update({
+      callback_url: "https://songmatches.dev/api/public/songmatch/process", callback_secret: secret,
+    }).eq("singleton", true);
+    assertOk(settings.error);
+  }
+  if (row) {
+    const updated = await db.from("song_discovery").update({ status: "queued", reference: null, candidates: null,
+      progress: 0, remaining_ticks: 64, retry_at: now(), attempts: 0, updated_at: now() }).eq("discovery_key", key).eq("status", "ready");
+    assertOk(updated.error);
+  } else {
+    const inserted = await db.from("song_discovery").upsert({ discovery_key: key, reference_id: id,
+      genres: json(normalizedGenres(genres)), reference: json(track) }, { onConflict: "discovery_key", ignoreDuplicates: true });
+    assertOk(inserted.error);
+  }
+}
+
+async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof styleTagsBatch>>): Promise<{ track: Track; checks: AnalysisChecks; row: FeatureRow | null }> {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const [stored, catalogRow] = await Promise.all([
+    db.from("song_features").select("*").eq("track_id", seed.id).maybeSingle(),
+    db.from("song_catalog").select("payload,details_at").eq("track_id", seed.id).maybeSingle(),
+  ]);
+  assertOk(stored.error); assertOk(catalogRow.error);
+  const old = stored.data;
+  if (old && !due(old.retry_at)) return { track: parsed<Track>(old.payload), checks: parsed<AnalysisChecks>(old.checks), row: old };
+  let t: Track = catalogRow.data && Date.now() - Date.parse(catalogRow.data.details_at) < 86400000
+    ? parsed<Track>(catalogRow.data.payload) : await catalog.enrich(seed);
+  const hash = await inputHash(featureInput(t));
+  const catalogWrite = await db.from("song_catalog").upsert({ track_id: t.id, payload: json(t), input_hash: hash,
+    details_at: catalogRow.data && Date.now() - Date.parse(catalogRow.data.details_at) < 86400000 ? catalogRow.data.details_at : now(), updated_at: now() }, { onConflict: "track_id" });
+  assertOk(catalogWrite.error);
+  const isSame = old?.input_hash === hash && old.version === FEATURE_VERSION;
+  if (isSame && old && checksComplete(parsed<AnalysisChecks>(old.checks))) {
+    return { track: { ...parsed<Track>(old.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }, checks: parsed<AnalysisChecks>(old.checks), row: old };
+  }
+  const before = old ? parsed<Track>(old.payload) : null;
+  const checks: AnalysisChecks = old && before && old.version === FEATURE_VERSION
+    ? reusableChecks(before, t, parsed<AnalysisChecks>(old.checks)) : { details: true };
+  if (before) t = { ...t, ...(checks.lyrics ? { lyrics: before.lyrics } : {}),
+    ...(checks.style ? { style: before.style } : {}), ...(checks.sound ? { chords: before.chords, timbre: before.timbre } : {}) };
+  const cached = old ? {} : await readAnalysis([t.id]);
+  const saved = cached[t.id];
+  if (!checks.lyrics && saved?.lyrics) { t.lyrics = saved.lyrics; checks.lyrics = true; }
+  if (!checks.style && saved && "style" in saved) { t.style = saved.style ?? null; checks.style = true; }
+  // Legacy browser sound scans are deliberately ignored, never promoted to trusted backend features.
+  const failures: unknown[] = [];
+  await Promise.all([
+    (async () => { if (checks.lyrics) return; try {
+      const lyrics = await lyricInfo(t.title, t.artist, t.durationSec);
+      if (lyrics) { t.lyrics = lyrics; checks.lyrics = true; }
+    } catch (error) { failures.push(error); } })(),
+    (async () => { if (checks.style) return; try {
+      if (!t.isrc) { t.style = null; checks.style = true; return; }
+      const styles = batchStyles ?? await styleTagsBatch([t.isrc]);
+      if (t.isrc.toUpperCase() in styles) { t.style = styles[t.isrc.toUpperCase()] ?? null; checks.style = true; }
+    } catch (error) { failures.push(error); } })(),
+    (async () => { if (checks.sound) return; try {
+      const scan = await previewAnalysis(t); t = { ...t, ...scan }; checks.sound = true;
+    } catch (error) { failures.push(error); } })(),
+  ]);
+  const fatal = failures.find((e) => e instanceof GatewayError || e instanceof ProcessingPaused);
+  const attempts = checksComplete(checks) ? 0 : (isSame ? old?.attempts ?? 0 : 0) + 1;
+  const { vectors, evidence } = featureVectors(t);
+  const write = await db.from("song_features").upsert({ track_id: t.id, input_hash: hash, version: FEATURE_VERSION,
+    payload: json(t), checks: json(checks), vectors: json(vectors), evidence: json(evidence), attempts,
+    retry_at: attempts ? new Date(Date.now() + (attempts >= 3 ? 300000 : attempts * 2000)).toISOString() : now(), updated_at: now(),
+  }, { onConflict: "track_id" }).select("*").single();
+  assertOk(write.error);
+  if (fatal) throw fatal;
+  return { track: { ...t, relatedRank: seed.relatedRank, playlist: seed.playlist }, checks, row: write.data };
+}
+
+/** At most six songs, one durable global lease, one gated next hop with a cooldown. */
+export async function processDiscoveryTick() {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const claim = await db.rpc("songmatch_claim");
+  assertOk(claim.error);
+  const token = claim.data;
+  if (!token) return;
+  let key: string | null = null;
+  try {
+    const request = await db.from("song_discovery").select("*").in("status", ["queued", "running", "retry"])
+      .gt("remaining_ticks", 0).lte("retry_at", now()).order("updated_at").limit(1).maybeSingle();
+    assertOk(request.error);
+    const job = request.data;
+    if (!job) return;
+    key = job.discovery_key;
+    const begin = await db.from("song_discovery").update({ status: "running", remaining_ticks: job.remaining_ticks - 1, updated_at: now() }).eq("discovery_key", key);
+    assertOk(begin.error);
+    const referenceSeed = job.reference ? parsed<Track>(job.reference) : await catalog.track(job.reference_id);
+    if (!referenceSeed) throw new Error("Reference song unavailable");
+    const reference = await analyseTrack(referenceSeed);
+    if (!checksComplete(reference.checks)) {
+      const retry = await db.from("song_discovery").update({ status: "retry", reference: json(reference.track),
+        retry_at: reference.row?.retry_at ?? new Date(Date.now() + 4000).toISOString(), progress: 5 }).eq("discovery_key", key);
+      assertOk(retry.error); return;
+    }
+    const candidates = job.candidates ? parsed<Track[]>(job.candidates) : await catalog.candidateList(reference.track, parsed<string[]>(job.genres));
+    if (!job.candidates) {
+      if (!candidates.length) throw new Error("Candidate catalog unavailable");
+      const save = await db.from("song_discovery").update({ reference: json(reference.track), candidates: json(candidates), progress: 10 }).eq("discovery_key", key);
+      assertOk(save.error);
+    }
+    const loaded = await db.from("song_features").select("*").in("track_id", candidates.map((t) => t.id));
+    assertOk(loaded.error);
+    const byId = new Map((loaded.data ?? []).map((r) => [r.track_id, r]));
+    const pending = candidates.filter((t) => {
+      const r = byId.get(t.id);
+      return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !checksComplete(parsed<AnalysisChecks>(r.checks));
+    });
+    // Three parallel tracks reserve at most six external connections per phase.
+    const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 4);
+    const enrichedWork: Track[] = [];
+    for (let i = 0; i < work.length; i += 2) enrichedWork.push(...await Promise.all(work.slice(i, i + 2).map((t) => catalog.enrich(t))));
+    const stylesNeeded = enrichedWork.flatMap((t) => {
+      const row = byId.get(t.id);
+      return t.isrc && (!row || !parsed<AnalysisChecks>(row.checks).style) ? [t.isrc] : [];
+    });
+    const batchStyles = stylesNeeded.length ? await styleTagsBatch(stylesNeeded) : {};
+    for (let i = 0; i < enrichedWork.length; i += 2) {
+      await Promise.all(enrichedWork.slice(i, i + 2).map(async (t) => {
+        const result = await analyseTrack(t, batchStyles);
+        if (result.row) byId.set(t.id, result.row);
+      }));
+    }
+    const completed = candidates.filter((t) => {
+      const row = byId.get(t.id);
+      return row && row.version === FEATURE_VERSION && checksComplete(parsed<AnalysisChecks>(row.checks));
+    });
+    const settled = candidates.every((t) => {
+      const row = byId.get(t.id);
+      return row && (checksComplete(parsed<AnalysisChecks>(row.checks)) || row.attempts >= 3);
+    });
+    if (settled) {
+      const tracks = completed.flatMap((seed) => {
+        const row = byId.get(seed.id);
+        return row ? [{ ...parsed<Track>(row.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }] : [];
+      }).sort((a, b) => a.id.localeCompare(b.id, "en"));
+      const publish = await db.rpc("songmatch_publish", { key, token, scoring: SCORING_VERSION,
+        contents: json({ reference: reference.track, candidates: tracks }) });
+      assertOk(publish.error);
+      // Retryable exclusions stay in feature storage; a later refresh can create a new immutable revision.
+    } else {
+      const pct = Math.min(99, Math.round(10 + 89 * completed.length / candidates.length));
+      const nextTimes = pending.map((t) => byId.get(t.id)?.retry_at).filter((t): t is string => !!t);
+      const readyWork = pending.some((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now()));
+      const retryAt = readyWork ? now() : nextTimes.sort()[0] ?? now();
+      const progress = await db.from("song_discovery").update({ progress: pct, status: job.remaining_ticks <= 1 ? "paused" : "running", retry_at: retryAt }).eq("discovery_key", key);
+      assertOk(progress.error);
+    }
+  } catch (error) {
+    console.error("Shared discovery tick failed", error instanceof GatewayError ? { code: error.code, ids: error.ids } : String(error));
+    if (error instanceof GatewayError || error instanceof ProcessingPaused) {
+      // Unknown inference outcomes and denials are never automatically replayed.
+      const paused = await db.from("song_processing_control").update({ paused_reason: error instanceof GatewayError ? error.code : "processing_paused" }).eq("singleton", true);
+      assertOk(paused.error);
+      const jobs = await db.from("song_discovery").update({ status: "paused" }).in("status", ["queued", "running", "retry"]);
+      assertOk(jobs.error);
+    } else if (key) {
+      const request = await db.from("song_discovery").select("attempts,remaining_ticks").eq("discovery_key", key).single();
+      const attempts = (request.data?.attempts ?? 0) + 1;
+      const failed = await db.from("song_discovery").update({ status: attempts >= 3 || (request.data?.remaining_ticks ?? 0) < 1 ? "paused" : "retry",
+        attempts, retry_at: new Date(Date.now() + 4000 * attempts).toISOString() }).eq("discovery_key", key);
+      assertOk(failed.error);
+    }
+  } finally {
+    const released = await db.rpc("songmatch_release", { token });
+    assertOk(released.error);
+    // Database wake checks pause state, pending work and a persisted cooldown before emitting another callback.
+    await pause(2100);
+    const wake = await db.rpc("songmatch_wake");
+    assertOk(wake.error);
+  }
+}
+
+export async function runDiscoveryBackground(request: Request) {
+  const extended = request as Request & { waitUntil?: (task: Promise<unknown>) => void };
+  if (extended.waitUntil) { extended.waitUntil(processDiscoveryTick()); return; }
+  const host = new URL(request.url).hostname;
+  if (host === "localhost" || host === "127.0.0.1") {
+    // Local preview cannot receive database webhooks; durable state still lives in the same queue.
+    const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    void (async () => {
+      for (let i = 0; i < 64; i++) {
+        await processDiscoveryTick();
+        const pending = await db.from("song_discovery").select("discovery_key", { count: "exact", head: true }).in("status", ["queued", "running", "retry"]).gt("remaining_ticks", 0);
+        assertOk(pending.error);
+        if (!pending.count) return;
+      }
+    })().catch((error) => console.error("Preview discovery processor stopped", String(error)));
+    return;
+  }
+  // If a host supplies no execution context, keep the invocation alive rather than abandon the lease.
+  await processDiscoveryTick();
+}

@@ -1,4 +1,6 @@
 import { THEMES } from "./lyric-themes";
+import { GatewayError, streamResponse } from "@lovable.dev/ai-gateway";
+import { ProcessingPaused } from "./provider-pacing.server";
 
 /**
  * AI reading of lyric text (any language, metaphors included) via Lovable AI Gateway.
@@ -20,47 +22,26 @@ const schema = {
 };
 
 export async function aiReadLyrics(text: string, title: string, artist: string): Promise<AiReading | null> {
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) return null;
   try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Lovable-API-Key": key, Authorization: `Bearer ${key}`, "X-Lovable-AIG-SDK": "fetch" },
-      body: JSON.stringify({
+    const stream = await streamResponse({
         model: "openai/gpt-6-astra",
-        stream: true,
-        store: false,
+        // The SDK enforces store:false; callers cannot override retention.
         reasoning: { effort: "low" },
         instructions:
           "You read song lyrics (any language) and say what the song is about, including metaphors. Always pick the 1-3 listed themes that fit best, most central first. Never quote lyrics.",
         input: `Song: "${title}" by ${artist}\n\nLyrics:\n${text.slice(0, 6000)}`,
         text: { format: { type: "json_schema", name: "lyric_reading", strict: true, schema } },
-      }),
     });
-    if (!res.ok || !res.body) { console.error("AI lyrics failed", res.status, await res.text().catch(() => "")); return null; }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "", out = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (!line.startsWith("data:")) continue;
-        const d = line.slice(5).trim();
-        if (d === "[DONE]") continue;
-        try {
-          const ev = JSON.parse(d) as { type?: string; delta?: string };
-          if (ev.type === "response.output_text.delta" && ev.delta) out += ev.delta;
-        } catch { /* partial */ }
-      }
+    let out = "";
+    for await (const event of stream) {
+      if (event.type === "response.output_text.delta") out += event.delta;
+      if (event.type === "response.refusal.delta") throw new ProcessingPaused("Lyric reading declined");
     }
     const j = JSON.parse(out) as AiReading;
     const themes = j.themes.filter((t) => THEME_NAMES.includes(t)).slice(0, 3);
     return { themes, valence: Math.max(-1, Math.min(1, Math.round(j.valence * 100) / 100)), about: j.about.slice(0, 120) };
   } catch (e) {
+    if (e instanceof GatewayError || e instanceof ProcessingPaused) throw e;
     console.error("AI lyrics error", String(e));
     return null;
   }

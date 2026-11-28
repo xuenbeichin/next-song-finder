@@ -1,0 +1,13 @@
+import { writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+const require = createRequire(import.meta.url);
+const decoderPath = dirname(require.resolve("mpg123-decoder"));
+const commonPath = dirname(require.resolve("@wasm-audio-decoders/common"));
+const { default: EmscriptenWASM } = await import(pathToFileURL(join(decoderPath, "src/EmscriptenWasm.js")).href);
+const { default: Common } = await import(pathToFileURL(join(commonPath, "src/WASMAudioDecoderCommon.js")).href);
+new EmscriptenWASM(Common);
+new Common();
+const bytes = await Common.inflateDynEncodeString(EmscriptenWASM.wasm);
+await writeFile(new URL("../src/lib/songmatch/decoder/mpg123.wasm", import.meta.url), bytes);

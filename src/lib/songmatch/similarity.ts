@@ -232,5 +232,5 @@ export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Re
     oldest: (a, b) => (a.track.year ?? 9999) - (b.track.year ?? 9999),
   };
   const cmp = by[f.sort] ?? by.best;
-  return out.sort((a, b) => cmp(a, b) || b.overall - a.overall);
+  return out.sort((a, b) => cmp(a, b) || b.overall - a.overall || a.track.id.localeCompare(b.track.id, "en"));
 }

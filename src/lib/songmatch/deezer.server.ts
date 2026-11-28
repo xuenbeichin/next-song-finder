@@ -1,5 +1,6 @@
 import type { Track } from "./types";
 import { applePreview } from "./apple.server";
+import { providerPace } from "./provider-pacing.server";
 
 const API = "https://api.deezer.com";
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -17,8 +18,9 @@ function slot(): Promise<void> {
 
 async function get(path: string, attempt = 0): Promise<J | null> {
   await slot();
+  await providerPace("catalog", 115);
   try {
-    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json", "Accept-Language": "en" } });
+    const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json", "Accept-Language": "en" }, signal: AbortSignal.timeout(12000) });
     if (!res.ok) {
       console.error(`Catalog request failed [${res.status}] ${path}`);
       return null;
@@ -99,6 +101,7 @@ export async function enrich(t: Track): Promise<Track> {
     cached(`/track/${t.id}`),
     t.albumId ? cached(`/album/${t.albumId}`) : Promise.resolve(null),
   ]);
+  if (!full || (t.albumId && !album)) throw new Error("Song details temporarily unavailable");
   const base = full ? { ...toTrack(full), relatedRank: t.relatedRank, playlist: t.playlist } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);

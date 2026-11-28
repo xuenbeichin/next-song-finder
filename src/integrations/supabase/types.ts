@@ -59,12 +59,196 @@ export type Database = {
         }
         Relationships: []
       }
+      song_catalog: {
+        Row: {
+          details_at: string
+          input_hash: string
+          payload: Json
+          track_id: string
+          updated_at: string
+        }
+        Insert: {
+          details_at?: string
+          input_hash: string
+          payload: Json
+          track_id: string
+          updated_at?: string
+        }
+        Update: {
+          details_at?: string
+          input_hash?: string
+          payload?: Json
+          track_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      song_discovery: {
+        Row: {
+          attempts: number
+          candidates: Json | null
+          created_at: string
+          discovery_key: string
+          genres: Json
+          latest_revision: string | null
+          progress: number
+          reference: Json | null
+          reference_id: string
+          refresh_after: string
+          remaining_ticks: number
+          retry_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          candidates?: Json | null
+          created_at?: string
+          discovery_key: string
+          genres?: Json
+          latest_revision?: string | null
+          progress?: number
+          reference?: Json | null
+          reference_id: string
+          refresh_after?: string
+          remaining_ticks?: number
+          retry_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          candidates?: Json | null
+          created_at?: string
+          discovery_key?: string
+          genres?: Json
+          latest_revision?: string | null
+          progress?: number
+          reference?: Json | null
+          reference_id?: string
+          refresh_after?: string
+          remaining_ticks?: number
+          retry_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      song_discovery_snapshots: {
+        Row: {
+          created_at: string
+          discovery_key: string
+          payload: Json
+          revision: string
+          scoring_version: number
+        }
+        Insert: {
+          created_at?: string
+          discovery_key: string
+          payload: Json
+          revision?: string
+          scoring_version: number
+        }
+        Update: {
+          created_at?: string
+          discovery_key?: string
+          payload?: Json
+          revision?: string
+          scoring_version?: number
+        }
+        Relationships: []
+      }
+      song_features: {
+        Row: {
+          attempts: number
+          checks: Json
+          evidence: Json
+          input_hash: string
+          payload: Json
+          retry_at: string
+          track_id: string
+          updated_at: string
+          vectors: Json
+          version: number
+        }
+        Insert: {
+          attempts?: number
+          checks?: Json
+          evidence?: Json
+          input_hash: string
+          payload?: Json
+          retry_at?: string
+          track_id: string
+          updated_at?: string
+          vectors?: Json
+          version?: number
+        }
+        Update: {
+          attempts?: number
+          checks?: Json
+          evidence?: Json
+          input_hash?: string
+          payload?: Json
+          retry_at?: string
+          track_id?: string
+          updated_at?: string
+          vectors?: Json
+          version?: number
+        }
+        Relationships: []
+      }
+      song_processing_control: {
+        Row: {
+          callback_secret: string | null
+          callback_url: string | null
+          last_wake: string | null
+          lease_token: string | null
+          lease_until: string | null
+          paused_reason: string | null
+          provider_next: Json
+          rate_failures: number
+          singleton: boolean
+        }
+        Insert: {
+          callback_secret?: string | null
+          callback_url?: string | null
+          last_wake?: string | null
+          lease_token?: string | null
+          lease_until?: string | null
+          paused_reason?: string | null
+          provider_next?: Json
+          rate_failures?: number
+          singleton?: boolean
+        }
+        Update: {
+          callback_secret?: string | null
+          callback_url?: string | null
+          last_wake?: string | null
+          lease_token?: string | null
+          lease_until?: string | null
+          paused_reason?: string | null
+          provider_next?: Json
+          rate_failures?: number
+          singleton?: boolean
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      songmatch_claim: { Args: never; Returns: string }
+      songmatch_pace: {
+        Args: { gap_ms: number; provider: string }
+        Returns: number
+      }
+      songmatch_publish: {
+        Args: { contents: Json; key: string; scoring: number; token: string }
+        Returns: string
+      }
+      songmatch_release: { Args: { token: string }; Returns: undefined }
+      songmatch_wake: { Args: never; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

@@ -2,6 +2,8 @@ import { enrichCandidates, getCachedAnalysis, getCatalogTrack, getChart, getGenr
 import type { ChordInfo } from "./chords";
 import type { TimbreInfo } from "./timbre";
 import type { LyricInfo, StyleTags, Track } from "./types";
+import { readDiscovery, startDiscovery } from "./discovery.functions";
+import type { DiscoveryResponse } from "./discovery";
 
 /** Reusable per-song analysis already done by any visitor. `style` is present (maybe null) only once checked. */
 export interface SongAnalysis { lyrics?: LyricInfo; style?: StyleTags | null; chords?: ChordInfo; timbre?: TimbreInfo }
@@ -15,6 +17,8 @@ export interface MusicDataSource {
   readonly name: string;
   searchTracks(query: string): Promise<Track[]>;
   getTrack(id: string): Promise<Track | null>;
+  readDiscovery(id: string, genres: string[], revision?: string): Promise<DiscoveryResponse>;
+  startDiscovery(id: string, genres: string[]): Promise<DiscoveryResponse>;
   /** Candidate songs with basic details only; pass them to enrich() for tempo, genres and more. extraGenres pulls in more songs from those genres. */
   getCandidates(ref: Track, extraGenres?: string[]): Promise<Track[]>;
   /** Fills in tempo, loudness, year, genres and fallback previews (max 10 per call). */
@@ -73,6 +77,8 @@ function flushScans() {
 export const dataSource: MusicDataSource = {
   name: "Deezer",
   searchTracks: (q) => searchCatalog({ data: { q } }).then(remember),
+  readDiscovery: (id, genres, revision) => readDiscovery({ data: { id, genres, ...(revision ? { revision } : {}) } }),
+  startDiscovery: (id, genres) => startDiscovery({ data: { id, genres } }),
   async getTrack(id) {
     const c = trackCache.get(id);
     // Candidate entries are cached without lyrics; a reference needs them, so only reuse a full entry.
