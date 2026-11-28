@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dz from "./deezer.server";
 import { instruments, lyricInfo, styleTagsBatch } from "./open-data.server";
-import { readAnalysis, saveLyrics, saveScans, saveStyle, type CachedAnalysis } from "./analysis-cache.server";
+import { readAnalysis, saveLyrics, saveStyle, type CachedAnalysis } from "./analysis-cache.server";
 import type { LyricInfo, StyleTags, Track } from "./types";
 
 const idSchema = z.object({ id: z.string().regex(/^\d{1,15}$/) });
@@ -116,11 +116,10 @@ const timbreSchema = z.union([
   z.object({ status: z.literal("unclear"), profile: profileSchema.optional() }),
 ]);
 
-/** Stores preview scans made in the browser (validated; the first reading per song is kept). */
+/** Compatibility endpoint for old clients; browser-authored scans no longer write shared analysis. */
 export const savePreviewScans = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ items: z.array(z.object({ id: z.string().regex(/^\d{1,15}$/), chords: chordSchema, timbre: timbreSchema })).max(40) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true }> => {
-    await saveScans(data.items as Parameters<typeof saveScans>[0]);
+  .handler(async (): Promise<{ ok: true }> => {
     return { ok: true };
   });
 

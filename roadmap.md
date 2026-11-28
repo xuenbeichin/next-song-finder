@@ -1,8 +1,10 @@
 # Roadmap
 
-- [ ] Move preview analysis and discovery orchestration to the backend with durable, shared snapshots
-- [ ] Incrementally upsert catalog records and versioned feature vectors; reuse unchanged analysis
-- [ ] Verify identical cross-device rankings, concurrent searches, retries and new-song refreshes
+- [x] Backend preview analysis, database leases, bounded processing and immutable shared snapshots
+- [x] Incremental catalog upserts and versioned masked feature vectors; unchanged checks reused
+- [x] About You desktop/mobile parity and 62 tests, including LBI accuracy, missing data and retries
+- [ ] Verify the deployed processor callback, interrupted-job recovery and new-song refreshes — requires publication of this code
+- [ ] Complete fresh Born This Way and both LBI full-flow device comparisons — requires completed shared snapshots
 
 - [x] Fix artist-profile split (same performer under two catalog profiles, e.g. LBI / LBI利比) so their songs reach each other's candidate pool
 - [x] Every candidate fully analysed before ranking; temporary failures retried; unfinished songs not ranked as if complete
