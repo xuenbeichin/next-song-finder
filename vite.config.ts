@@ -10,7 +10,8 @@ import { unwasm } from "unwasm/plugin";
 export default defineConfig({
   plugins: [
     { ...unwasm({ esmImport: false }), apply: "serve" },
-    { ...unwasm({ esmImport: true, lazy: false }), apply: "build" },
+    // Only the SSR pass; nitro bundles the result with its own wasm support (running both corrupts the module).
+    { ...unwasm({ esmImport: true, lazy: false }), apply: "build", applyToEnvironment: (env: { name: string }) => env.name === "ssr" },
   ],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
