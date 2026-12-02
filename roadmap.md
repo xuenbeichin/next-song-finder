@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Chorus-weighted detailed sound scan and listener-paired candidate discovery
+- [x] Reject outdated sound scans throughout queue selection and snapshot publication
+- [ ] Fresh About You end-to-end ranking check — search stalled; deployed processor still runs the previous scanner
+
 - [x] Fix monitoring report: genre selection hides completed matches — 21 tests and phone/desktop filter/reload checks passed
 - [x] Fix monitoring report: one lyric refusal pauses all matching — scoped blocks, cooldowns, owner recovery; pause/recover tested live
 

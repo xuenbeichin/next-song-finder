@@ -58,6 +58,9 @@ export function expandedDiscovery(base: DiscoveryResponse, extra?: DiscoveryResp
 /** Sound scans from before the chorus-focused scanner lack the hook spectrum and are redone. */
 export const isCurrentSound = (t: Track) => !t.timbre?.profile || Array.isArray(t.timbre.profile.spectrum);
 
+/** Publication and queue selection must agree on whether a cached scan is usable. */
+export const currentChecksComplete = (t: Track, checks: AnalysisChecks) => checksComplete(checks) && isCurrentSound(t);
+
 export function reusableChecks(before: Track, after: Track, checks: AnalysisChecks): AnalysisChecks {
   const equal = (a: unknown[], b: unknown[]) => JSON.stringify(a) === JSON.stringify(b);
   return {

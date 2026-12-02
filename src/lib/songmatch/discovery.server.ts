@@ -7,7 +7,7 @@ import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
 import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
 import { checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
-  normalizedGenres, processingFailure, reusableChecks, isCurrentSound, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
+  normalizedGenres, processingFailure, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
   type DiscoveryResponse } from "./discovery";
 import type { Track } from "./types";
 
@@ -112,7 +112,7 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
     details_at: catalogRow.data && Date.now() - Date.parse(catalogRow.data.details_at) < 86400000 ? catalogRow.data.details_at : now(), updated_at: now() }, { onConflict: "track_id" });
   assertOk(catalogWrite.error);
   const isSame = old?.input_hash === hash && old.version === FEATURE_VERSION;
-  if (isSame && old && checksComplete(parsed<AnalysisChecks>(old.checks)) && isCurrentSound(parsed<Track>(old.payload))) {
+  if (isSame && old && currentChecksComplete(parsed<Track>(old.payload), parsed<AnalysisChecks>(old.checks))) {
     return { track: { ...parsed<Track>(old.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }, checks: parsed<AnalysisChecks>(old.checks), blocked: false, row: old };
   }
   // A refusal for unchanged inputs is kept, never replayed automatically.
@@ -180,7 +180,7 @@ export async function processDiscoveryTick() {
       const ended = await db.from("song_discovery").update({ status: "blocked", reference: json(reference.track), updated_at: now() }).eq("discovery_key", key);
       assertOk(ended.error); return;
     }
-    if (!checksComplete(reference.checks)) {
+    if (!currentChecksComplete(reference.track, reference.checks)) {
       const retry = await db.from("song_discovery").update({ status: "retry", reference: json(reference.track),
         retry_at: reference.row?.retry_at ?? new Date(Date.now() + 4000).toISOString(), progress: 5 }).eq("discovery_key", key);
       assertOk(retry.error); return;
@@ -197,7 +197,7 @@ export async function processDiscoveryTick() {
     const pending = candidates.filter((t) => {
       const r = byId.get(t.id);
       if (r && hasBlockedCheck(r.blocked) && r.version === FEATURE_VERSION && Date.now() - Date.parse(r.updated_at) <= 86400000) return false;
-      return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !checksComplete(parsed<AnalysisChecks>(r.checks));
+      return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !currentChecksComplete(parsed<Track>(r.payload), parsed<AnalysisChecks>(r.checks));
     });
     // Pairs keep at most a few external connections open per phase; six songs per tick.
     const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 6);
@@ -216,11 +216,11 @@ export async function processDiscoveryTick() {
     }
     const completed = candidates.filter((t) => {
       const row = byId.get(t.id);
-      return row && row.version === FEATURE_VERSION && checksComplete(parsed<AnalysisChecks>(row.checks));
+      return row && row.version === FEATURE_VERSION && currentChecksComplete(parsed<Track>(row.payload), parsed<AnalysisChecks>(row.checks));
     });
     const settled = candidates.every((t) => {
       const row = byId.get(t.id);
-      return row && (checksComplete(parsed<AnalysisChecks>(row.checks)) || hasBlockedCheck(row.blocked) || row.attempts >= 3);
+      return row && row.version === FEATURE_VERSION && (currentChecksComplete(parsed<Track>(row.payload), parsed<AnalysisChecks>(row.checks)) || hasBlockedCheck(row.blocked) || row.attempts >= 3);
     });
     if (settled) {
       const tracks = completed.flatMap((seed) => {

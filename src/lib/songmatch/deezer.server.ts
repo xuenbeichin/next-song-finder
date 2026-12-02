@@ -230,7 +230,12 @@ async function listenerTracks(ref: Track): Promise<Track[]> {
   });
   const perArtist = new Map<string, number>();
   // at most 3 per artist so one hugely streamed artist can't crowd out the rest
-  return found.filter((t): t is Track => !!t && (perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + 1).get(t.artistId)! <= 3));
+  return found.filter((t): t is Track => {
+    if (!t) return false;
+    const count = (perArtist.get(t.artistId) ?? 0) + 1;
+    perArtist.set(t.artistId, count);
+    return count <= 3;
+  });
 }
 
 /**

@@ -29,3 +29,4 @@
 - Missing data is left out of a match, never scored as 0; weightedScore scales the result by evidence (broad-only genre and tempo-only composition count as thin) so thinly compared songs, or songs missing a whole category, can't outrank fully compared ones. The UI never shows wording that reveals unprocessed or unknown analysis.
 - Production build keeps `.wasm?module` external in the ssr pass; nitro bundles it as a precompiled module (unwasm there broke it).
 - Filters sheet edits apply only on "Apply filters" (sort stays instant); instrument presence includes drums with a strict gap (presenceMatch).
+- Use currentChecksComplete for discovery eligibility and publication so older sound scans cannot enter new-scoring snapshots.
