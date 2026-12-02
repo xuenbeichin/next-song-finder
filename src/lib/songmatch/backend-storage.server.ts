@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 
-export const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
+/** Callers pass objects/arrays, which never serialize to null (jsonb columns are NOT NULL). */
+export const json = (value: object): NonNullable<Json> => JSON.parse(JSON.stringify(value)) as NonNullable<Json>;
 
 export function publicReader() {
   const url = process.env["SUPABASE_URL"], key = process.env["SUPABASE_PUBLISHABLE_KEY"];

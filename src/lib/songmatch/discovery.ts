@@ -21,6 +21,22 @@ export interface DiscoveryResponse {
 export const normalizedGenres = (genres: string[]) => [...new Set(genres.map((g) => g.trim()).filter(Boolean))].sort();
 export const discoveryKey = (id: string, genres: string[]) => `${SCORING_VERSION}:${id}:${JSON.stringify(normalizedGenres(genres))}`;
 export const checksComplete = (checks: AnalysisChecks) => ANALYSIS_CHECKS.every((c) => checks[c] === true);
+export type BlockedChecks = Partial<Record<(typeof ANALYSIS_CHECKS)[number], string>>;
+/** A declined check settles the song without ranking it or replaying the request. */
+export const hasBlockedCheck = (blocked: unknown) =>
+  !!blocked && typeof blocked === "object" && Object.keys(blocked).length > 0;
+
+/**
+ * Only rate limits that never started are safe to resume automatically after a cooldown.
+ * Credit, access, configuration, policy and unknown outcomes need owner recovery.
+ */
+export function processingFailure(e: { code: string; outcome: string; retryAfter?: number | undefined }) {
+  if (e.code === "rate_limited" && e.outcome === "not_started") {
+    const ms = Math.min(600000, Math.max(5000, (e.retryAfter ?? 30) * 1000));
+    return { kind: "cooldown" as const, ms };
+  }
+  return { kind: "pause" as const };
+}
 
 /** Only expand styles not already represented by the reference. */
 export function expansionGenres(genres: string[], reference: Track | null) {

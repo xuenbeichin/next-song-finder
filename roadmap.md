@@ -1,7 +1,7 @@
 # Roadmap
 
 - [x] Fix monitoring report: genre selection hides completed matches — 21 tests and phone/desktop filter/reload checks passed
-- [ ] Fix monitoring report: one lyric refusal pauses all matching — requires approval of scoped failure and safe owner-recovery plan
+- [x] Fix monitoring report: one lyric refusal pauses all matching — scoped blocks, cooldowns, owner recovery; pause/recover tested live
 
 - [x] Backend preview analysis, database leases, bounded processing and immutable shared snapshots
 - [x] Incremental catalog upserts and versioned masked feature vectors; unchanged checks reused

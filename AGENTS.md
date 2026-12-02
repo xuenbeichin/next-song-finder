@@ -19,7 +19,8 @@
 - Preview-derived analysis (chords, sound texture) feeds scoring only and is never shown as its own labelled section in the UI; cards display instrument credits from sourced catalog data alone and stay silent when there are none.
 - Genre similarity is hierarchical (genre-profile.ts + genre-taxonomy.ts): Deezer genre is broad evidence capped at 50% alone; MusicBrainz community tags (track over artist) supply specific styles, labelled unofficial; no AI guessing from title/artist.
 - Discovery uses backend-owned, immutable snapshots keyed by reference, normalized genre selection and scoring version; the UI pins a revision and ranks those frozen inputs so device decoding and local analysis caches cannot change membership or scores.
-- Genre filtering keeps the pinned base snapshot visible, expands only genres absent from the reference, and merges only completed compatible snapshots with base records winning duplicates; unfinished expansion work must never erase finished results.
+- Genre filters keep the base snapshot visible and merge only completed expansions for genres the reference lacks.
+- Lyric refusals block only that song; not-started rate limits set a shared cooldown; other Gateway failures pause until owner recovery (secret-auth recover route), never auto-replayed.
 - Backend preview analysis injects a statically bundled mpg123 WASM module and uses deterministic 22.05kHz mono samples for both analysers; runtime WASM compilation is prohibited by hosting.
 - The database holds catalog upserts, masked feature vectors, completed checks, retry state and a single-flight processing lease; bounded authenticated webhook ticks wake only while work remains, so completed analysis is reused and idle processing stops.
 - Public discovery inputs accept only catalog IDs and bounded genres; processor credentials/settings and feature writes stay server-only, so browser-submitted analysis cannot become trusted snapshot data.

@@ -1,13 +1,14 @@
-import { GatewayError } from "@lovable.dev/ai-gateway";
+import { GatewayError, listModels } from "@lovable.dev/ai-gateway";
 import type { Database } from "@/integrations/supabase/types";
-import { assertOk, inputHash, json, publicReader } from "./backend-storage.server";
+import { assertOk, inputHash, json } from "./backend-storage.server";
 import { readAnalysis } from "./analysis-cache.server";
 import * as catalog from "./deezer.server";
 import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
-import { ProcessingPaused } from "./provider-pacing.server";
-import { ANALYSIS_CHECKS, checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION,
-  normalizedGenres, reusableChecks, SCORING_VERSION, type AnalysisChecks, type DiscoveryResponse } from "./discovery";
+import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
+import { checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
+  normalizedGenres, processingFailure, reusableChecks, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
+  type DiscoveryResponse } from "./discovery";
 import type { Track } from "./types";
 
 type FeatureRow = Database["public"]["Tables"]["song_features"]["Row"];
@@ -17,21 +18,35 @@ const due = (value: string) => Date.parse(value) <= Date.now();
 const parsed = <T>(value: unknown) => value as T;
 
 export async function discoveryStatus(id: string, genres: string[], revision?: string): Promise<DiscoveryResponse> {
-  const reader = publicReader(), key = discoveryKey(id, genres);
-  const snapshots = reader.from("song_discovery_snapshots").select("revision,scoring_version,payload").eq("discovery_key", key);
+  // Visitors read through this server boundary only; the tables are not directly exposed.
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const key = discoveryKey(id, genres);
+  const snapshots = db.from("song_discovery_snapshots").select("revision,scoring_version,payload").eq("discovery_key", key);
   const snapshotQuery = revision ? snapshots.eq("revision", revision) : snapshots.order("created_at", { ascending: false }).limit(1);
-  const [{ data: rows, error }, progress] = await Promise.all([
+  const [{ data: rows, error }, progress, control] = await Promise.all([
     snapshotQuery,
-    reader.from("song_discovery").select("status,progress,latest_revision").eq("discovery_key", key).maybeSingle(),
+    db.from("song_discovery").select("status,progress,latest_revision").eq("discovery_key", key).maybeSingle(),
+    db.from("song_processing_control").select("paused_reason,cooldown_until,lease_until").eq("singleton", true).single(),
   ]);
-  assertOk(error); assertOk(progress.error);
+  assertOk(error); assertOk(progress.error); assertOk(control.error);
+  if (!control.data) throw new Error("Processing settings unavailable");
   const row = rows?.[0];
   if (row) {
     const contents = parsed<{ reference: Track; candidates: Track[] }>(row.payload);
     return { status: "ready", pct: 100, snapshot: { revision: row.revision, scoringVersion: row.scoring_version, ...contents } };
   }
-  if (revision || progress.data?.status === "paused") return { status: "unavailable", pct: progress.data?.progress ?? 0, snapshot: null };
-  return { status: "processing", pct: progress.data?.progress ?? 0, snapshot: null };
+  const pct = progress.data?.progress ?? 0;
+  // A paused system or a declined reference ends loading instead of polling forever.
+  if (revision || control.data.paused_reason || ["paused", "blocked"].includes(progress.data?.status ?? "")) {
+    return { status: "unavailable", pct, snapshot: null };
+  }
+  const c = control.data;
+  if ((!c.cooldown_until || due(c.cooldown_until)) && (!c.lease_until || due(c.lease_until))) {
+    // Bounded by the database wake cooldown; resumes deferred work once a rate-limit window passes.
+    const wake = await db.rpc("songmatch_wake");
+    if (wake.error) console.error("Discovery wake failed", wake.error.message);
+  }
+  return { status: "processing", pct, snapshot: null };
 }
 
 /** Inputs are IDs, never caller-authored tracks, features, URLs or processing settings. */
@@ -69,7 +84,7 @@ export async function enqueueDiscovery(id: string, genres: string[], secret: str
   }
 }
 
-async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof styleTagsBatch>>): Promise<{ track: Track; checks: AnalysisChecks; row: FeatureRow | null }> {
+async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof styleTagsBatch>>): Promise<{ track: Track; checks: AnalysisChecks; blocked: boolean; row: FeatureRow | null }> {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   const [stored, catalogRow] = await Promise.all([
     db.from("song_features").select("*").eq("track_id", seed.id).maybeSingle(),
@@ -77,7 +92,7 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
   ]);
   assertOk(stored.error); assertOk(catalogRow.error);
   const old = stored.data;
-  if (old && !due(old.retry_at)) return { track: parsed<Track>(old.payload), checks: parsed<AnalysisChecks>(old.checks), row: old };
+  if (old && !due(old.retry_at)) return { track: parsed<Track>(old.payload), checks: parsed<AnalysisChecks>(old.checks), blocked: hasBlockedCheck(old.blocked), row: old };
   let t: Track = catalogRow.data && Date.now() - Date.parse(catalogRow.data.details_at) < 86400000
     ? parsed<Track>(catalogRow.data.payload) : await catalog.enrich(seed);
   const hash = await inputHash(featureInput(t));
@@ -86,8 +101,10 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
   assertOk(catalogWrite.error);
   const isSame = old?.input_hash === hash && old.version === FEATURE_VERSION;
   if (isSame && old && checksComplete(parsed<AnalysisChecks>(old.checks))) {
-    return { track: { ...parsed<Track>(old.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }, checks: parsed<AnalysisChecks>(old.checks), row: old };
+    return { track: { ...parsed<Track>(old.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }, checks: parsed<AnalysisChecks>(old.checks), blocked: false, row: old };
   }
+  // A refusal for unchanged inputs is kept, never replayed automatically.
+  const blocked: BlockedChecks = isSame && old ? { ...parsed<BlockedChecks>(old.blocked) } : {};
   const before = old ? parsed<Track>(old.payload) : null;
   const checks: AnalysisChecks = old && before && old.version === FEATURE_VERSION
     ? reusableChecks(before, t, parsed<AnalysisChecks>(old.checks)) : { details: true };
@@ -100,10 +117,10 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
   // Legacy browser sound scans are deliberately ignored, never promoted to trusted backend features.
   const failures: unknown[] = [];
   await Promise.all([
-    (async () => { if (checks.lyrics) return; try {
+    (async () => { if (checks.lyrics || blocked.lyrics) return; try {
       const lyrics = await lyricInfo(t.title, t.artist, t.durationSec);
       if (lyrics) { t.lyrics = lyrics; checks.lyrics = true; }
-    } catch (error) { failures.push(error); } })(),
+    } catch (error) { if (error instanceof SongBlocked) blocked.lyrics = error.message; else failures.push(error); } })(),
     (async () => { if (checks.style) return; try {
       if (!t.isrc) { t.style = null; checks.style = true; return; }
       const styles = batchStyles ?? await styleTagsBatch([t.isrc]);
@@ -114,15 +131,16 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
     } catch (error) { failures.push(error); } })(),
   ]);
   const fatal = failures.find((e) => e instanceof GatewayError || e instanceof ProcessingPaused);
-  const attempts = checksComplete(checks) ? 0 : (isSame ? old?.attempts ?? 0 : 0) + 1;
+  const isBlocked = hasBlockedCheck(blocked);
+  const attempts = checksComplete(checks) || isBlocked ? 0 : (isSame ? old?.attempts ?? 0 : 0) + 1;
   const { vectors, evidence } = featureVectors(t);
   const write = await db.from("song_features").upsert({ track_id: t.id, input_hash: hash, version: FEATURE_VERSION,
-    payload: json(t), checks: json(checks), vectors: json(vectors), evidence: json(evidence), attempts,
+    payload: json(t), checks: json(checks), blocked: json(blocked), vectors: json(vectors), evidence: json(evidence), attempts,
     retry_at: attempts ? new Date(Date.now() + (attempts >= 3 ? 300000 : attempts * 2000)).toISOString() : now(), updated_at: now(),
   }, { onConflict: "track_id" }).select("*").single();
   assertOk(write.error);
   if (fatal) throw fatal;
-  return { track: { ...t, relatedRank: seed.relatedRank, playlist: seed.playlist }, checks, row: write.data };
+  return { track: { ...t, relatedRank: seed.relatedRank, playlist: seed.playlist }, checks, blocked: isBlocked, row: write.data };
 }
 
 /** At most six songs, one durable global lease, one gated next hop with a cooldown. */
@@ -145,6 +163,11 @@ export async function processDiscoveryTick() {
     const referenceSeed = job.reference ? parsed<Track>(job.reference) : await catalog.track(job.reference_id);
     if (!referenceSeed) throw new Error("Reference song unavailable");
     const reference = await analyseTrack(referenceSeed);
+    if (reference.blocked) {
+      // The reference cannot be fully checked; end this search safely without affecting others.
+      const ended = await db.from("song_discovery").update({ status: "blocked", reference: json(reference.track), updated_at: now() }).eq("discovery_key", key);
+      assertOk(ended.error); return;
+    }
     if (!checksComplete(reference.checks)) {
       const retry = await db.from("song_discovery").update({ status: "retry", reference: json(reference.track),
         retry_at: reference.row?.retry_at ?? new Date(Date.now() + 4000).toISOString(), progress: 5 }).eq("discovery_key", key);
@@ -161,6 +184,7 @@ export async function processDiscoveryTick() {
     const byId = new Map((loaded.data ?? []).map((r) => [r.track_id, r]));
     const pending = candidates.filter((t) => {
       const r = byId.get(t.id);
+      if (r && hasBlockedCheck(r.blocked) && r.version === FEATURE_VERSION && Date.now() - Date.parse(r.updated_at) <= 86400000) return false;
       return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !checksComplete(parsed<AnalysisChecks>(r.checks));
     });
     // Three parallel tracks reserve at most six external connections per phase.
@@ -184,7 +208,7 @@ export async function processDiscoveryTick() {
     });
     const settled = candidates.every((t) => {
       const row = byId.get(t.id);
-      return row && (checksComplete(parsed<AnalysisChecks>(row.checks)) || row.attempts >= 3);
+      return row && (checksComplete(parsed<AnalysisChecks>(row.checks)) || hasBlockedCheck(row.blocked) || row.attempts >= 3);
     });
     if (settled) {
       const tracks = completed.flatMap((seed) => {
@@ -204,10 +228,21 @@ export async function processDiscoveryTick() {
       assertOk(progress.error);
     }
   } catch (error) {
-    console.error("Shared discovery tick failed", error instanceof GatewayError ? { code: error.code, ids: error.ids } : String(error));
-    if (error instanceof GatewayError || error instanceof ProcessingPaused) {
+    console.error("Shared discovery tick failed", error instanceof GatewayError ? { code: error.code, outcome: error.outcome, ids: error.ids } : String(error));
+    const failure = error instanceof GatewayError ? processingFailure(error) : null;
+    if (failure?.kind === "cooldown") {
+      // Not started: defer all shared work until the provider window passes, then resume via bounded wakes.
+      const until = new Date(Date.now() + failure.ms).toISOString();
+      const cooled = await db.from("song_processing_control").update({ cooldown_until: until }).eq("singleton", true);
+      assertOk(cooled.error);
+      const jobs = await db.from("song_discovery").update({ status: "retry", retry_at: until }).in("status", ["queued", "running", "retry"]);
+      assertOk(jobs.error);
+    } else if (error instanceof GatewayError || error instanceof ProcessingPaused) {
       // Unknown inference outcomes and denials are never automatically replayed.
-      const paused = await db.from("song_processing_control").update({ paused_reason: error instanceof GatewayError ? error.code : "processing_paused" }).eq("singleton", true);
+      const detail = error instanceof GatewayError
+        ? { code: error.code, outcome: error.outcome, recovery: error.recovery?.action ?? null, ids: error.ids ?? null, at: now() }
+        : { code: "processing_paused", at: now() };
+      const paused = await db.from("song_processing_control").update({ paused_reason: detail.code, paused_detail: json(detail) }).eq("singleton", true);
       assertOk(paused.error);
       const jobs = await db.from("song_discovery").update({ status: "paused" }).in("status", ["queued", "running", "retry"]);
       assertOk(jobs.error);
@@ -247,4 +282,26 @@ export async function runDiscoveryBackground(request: Request) {
   }
   // If a host supplies no execution context, keep the invocation alive rather than abandon the lease.
   await processDiscoveryTick();
+}
+/**
+ * Owner-only recovery after fixing the cause of a pause (credits, access, configuration).
+ * Confirms the lyric model is available to this workspace first; declined song checks stay blocked.
+ */
+export async function recoverProcessing() {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const control = await db.from("song_processing_control").select("paused_reason,paused_detail,cooldown_until").eq("singleton", true).single();
+  assertOk(control.error);
+  if (!control.data) throw new Error("Processing settings unavailable");
+  if (!control.data.paused_reason && !control.data.cooldown_until) return { recovered: false, reason: "not_paused" as const };
+  const models = await listModels();
+  const available = models.workspace_models === "included" && models.data.some((m) => m.id === "openai/gpt-6-astra");
+  if (!available) return { recovered: false, reason: "model_unavailable" as const, pause: control.data.paused_detail };
+  const cleared = await db.from("song_processing_control").update({ paused_reason: null, paused_detail: null, cooldown_until: null, rate_failures: 0 }).eq("singleton", true);
+  assertOk(cleared.error);
+  const jobs = await db.from("song_discovery").update({ status: "retry", remaining_ticks: 64, attempts: 0, retry_at: now(), updated_at: now() })
+    .in("status", ["paused", "queued", "running", "retry"]).select("discovery_key");
+  assertOk(jobs.error);
+  const wake = await db.rpc("songmatch_wake");
+  assertOk(wake.error);
+  return { recovered: true, resumedSearches: jobs.data?.length ?? 0, previousPause: control.data.paused_detail };
 }

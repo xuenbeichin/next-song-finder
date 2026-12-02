@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, reusableChecks, type DiscoveryResponse } from "./discovery";
+import { checksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, hasBlockedCheck,
+  processingFailure, reusableChecks, type DiscoveryResponse } from "./discovery";
 import { applyFilters, recommend } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
@@ -11,6 +12,22 @@ const track = (id: string): Track => ({ id, title: "Song", artist: "Artist", art
 const done = { details: true, lyrics: true, style: true, sound: true };
 
 describe("shared discovery", () => {
+  it("treats one song's declined lyric check as settled for that song only, never as complete", () => {
+    expect(hasBlockedCheck({ lyrics: "lyric_reading_declined" })).toBe(true);
+    expect(hasBlockedCheck({})).toBe(false);
+    expect(checksComplete({ details: true, style: true, sound: true })).toBe(false);
+  });
+  it("defers only rate limits that never started, honouring the provider's wait", () => {
+    expect(processingFailure({ code: "rate_limited", outcome: "not_started", retryAfter: 45 })).toEqual({ kind: "cooldown", ms: 45000 });
+    expect(processingFailure({ code: "rate_limited", outcome: "not_started" })).toEqual({ kind: "cooldown", ms: 30000 });
+  });
+  it("never resumes credit, access, configuration or unknown outcomes automatically", () => {
+    for (const code of ["payment_required", "permission_denied", "configuration_error", "authentication_error"]) {
+      expect(processingFailure({ code, outcome: "not_started" }).kind).toBe("pause");
+    }
+    expect(processingFailure({ code: "rate_limited", outcome: "unknown" }).kind).toBe("pause");
+    expect(processingFailure({ code: "timeout", outcome: "unknown" }).kind).toBe("pause");
+  });
   const base: DiscoveryResponse = { status: "ready", pct: 100, snapshot: {
     revision: "base", scoringVersion: 2, reference: track("9"), candidates: [track("1")],
   } };

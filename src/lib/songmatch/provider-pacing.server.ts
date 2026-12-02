@@ -1,4 +1,6 @@
 export class ProcessingPaused extends Error {}
+/** A provider declined one song's check: that song is excluded, other work continues. */
+export class SongBlocked extends Error {}
 
 /** Database slots serialize request starts across visitors and worker instances. */
 export async function providerPace(provider: string, gapMs: number) {

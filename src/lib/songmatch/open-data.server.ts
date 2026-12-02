@@ -2,7 +2,7 @@ import { readLyrics } from "./lyric-themes";
 import { aiReadLyrics } from "./ai-lyrics.server";
 import type { LyricInfo, StyleTags } from "./types";
 import { GatewayError } from "@lovable.dev/ai-gateway";
-import { ProcessingPaused, providerPace } from "./provider-pacing.server";
+import { ProcessingPaused, SongBlocked, providerPace } from "./provider-pacing.server";
 
 const UA = "SongMatch/1.0 (music discovery; contact via site)";
 const lyricCache = new Map<string, Promise<LyricInfo | null>>();
@@ -18,7 +18,7 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
     // Only the LRCLIB download is queued; the AI reading runs outside the queue so it never blocks other songs.
     p = lrcSlot(() => fetchLyrics(title, artist, durationSec)).then(readText).catch((e) => {
       lyricCache.delete(key);
-      if (e instanceof GatewayError || e instanceof ProcessingPaused) throw e;
+      if (e instanceof GatewayError || e instanceof ProcessingPaused || e instanceof SongBlocked) throw e;
       console.error("Lyrics lookup failed", title, String(e));
       return null;
     }).then((r) => { if (!r) lyricCache.delete(key); return r; }); // temporary failure: try again next time

@@ -29,6 +29,13 @@
       "when": 1795868380660,
       "tag": "0003_enable_song_processing_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796203659489,
+      "tag": "0004_scoped_processing_recovery",
+      "breakpoints": true
     }
   ]
 }

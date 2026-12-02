@@ -29,6 +29,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           chords?: Json | null
           created_at?: string
@@ -63,21 +64,22 @@ export type Database = {
         Row: {
           details_at: string
           input_hash: string
-          payload: Json
+          payload: NonNullable<Json>
           track_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           details_at?: string
           input_hash: string
-          payload: Json
+          payload: NonNullable<Json>
           track_id: string
           updated_at?: string
         }
         Update: {
           details_at?: string
           input_hash?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           track_id?: string
           updated_at?: string
         }
@@ -89,7 +91,7 @@ export type Database = {
           candidates: Json | null
           created_at: string
           discovery_key: string
-          genres: Json
+          genres: NonNullable<Json>
           latest_revision: string | null
           progress: number
           reference: Json | null
@@ -100,12 +102,13 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           candidates?: Json | null
           created_at?: string
           discovery_key: string
-          genres?: Json
+          genres?: NonNullable<Json>
           latest_revision?: string | null
           progress?: number
           reference?: Json | null
@@ -121,7 +124,7 @@ export type Database = {
           candidates?: Json | null
           created_at?: string
           discovery_key?: string
-          genres?: Json
+          genres?: NonNullable<Json>
           latest_revision?: string | null
           progress?: number
           reference?: Json | null
@@ -138,21 +141,22 @@ export type Database = {
         Row: {
           created_at: string
           discovery_key: string
-          payload: Json
+          payload: NonNullable<Json>
           revision: string
           scoring_version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           discovery_key: string
-          payload: Json
+          payload: NonNullable<Json>
           revision?: string
           scoring_version: number
         }
         Update: {
           created_at?: string
           discovery_key?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           revision?: string
           scoring_version?: number
         }
@@ -161,38 +165,42 @@ export type Database = {
       song_features: {
         Row: {
           attempts: number
-          checks: Json
-          evidence: Json
+          blocked: NonNullable<Json>
+          checks: NonNullable<Json>
+          evidence: NonNullable<Json>
           input_hash: string
-          payload: Json
+          payload: NonNullable<Json>
           retry_at: string
           track_id: string
           updated_at: string
-          vectors: Json
+          vectors: NonNullable<Json>
           version: number
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
-          checks?: Json
-          evidence?: Json
+          blocked?: NonNullable<Json>
+          checks?: NonNullable<Json>
+          evidence?: NonNullable<Json>
           input_hash: string
-          payload?: Json
+          payload?: NonNullable<Json>
           retry_at?: string
           track_id: string
           updated_at?: string
-          vectors?: Json
+          vectors?: NonNullable<Json>
           version?: number
         }
         Update: {
           attempts?: number
-          checks?: Json
-          evidence?: Json
+          blocked?: NonNullable<Json>
+          checks?: NonNullable<Json>
+          evidence?: NonNullable<Json>
           input_hash?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           retry_at?: string
           track_id?: string
           updated_at?: string
-          vectors?: Json
+          vectors?: NonNullable<Json>
           version?: number
         }
         Relationships: []
@@ -201,33 +209,40 @@ export type Database = {
         Row: {
           callback_secret: string | null
           callback_url: string | null
+          cooldown_until: string | null
           last_wake: string | null
           lease_token: string | null
           lease_until: string | null
+          paused_detail: Json | null
           paused_reason: string | null
-          provider_next: Json
+          provider_next: NonNullable<Json>
           rate_failures: number
           singleton: boolean
         }
+        ComputedFields: never
         Insert: {
           callback_secret?: string | null
           callback_url?: string | null
+          cooldown_until?: string | null
           last_wake?: string | null
           lease_token?: string | null
           lease_until?: string | null
+          paused_detail?: Json | null
           paused_reason?: string | null
-          provider_next?: Json
+          provider_next?: NonNullable<Json>
           rate_failures?: number
           singleton?: boolean
         }
         Update: {
           callback_secret?: string | null
           callback_url?: string | null
+          cooldown_until?: string | null
           last_wake?: string | null
           lease_token?: string | null
           lease_until?: string | null
+          paused_detail?: Json | null
           paused_reason?: string | null
-          provider_next?: Json
+          provider_next?: NonNullable<Json>
           rate_failures?: number
           singleton?: boolean
         }
@@ -238,7 +253,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      songmatch_claim: { Args: never; Returns: string }
+      songmatch_claim: { Args: Record<PropertyKey, never>; Returns: string }
       songmatch_pace: {
         Args: { gap_ms: number; provider: string }
         Returns: number
@@ -248,7 +263,7 @@ export type Database = {
         Returns: string
       }
       songmatch_release: { Args: { token: string }; Returns: undefined }
-      songmatch_wake: { Args: never; Returns: undefined }
+      songmatch_wake: { Args: Record<PropertyKey, never>; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

@@ -1,6 +1,6 @@
 import { THEMES } from "./lyric-themes";
 import { GatewayError, streamResponse } from "@lovable.dev/ai-gateway";
-import { ProcessingPaused } from "./provider-pacing.server";
+import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
 
 /**
  * AI reading of lyric text (any language, metaphors included) via Lovable AI Gateway.
@@ -35,13 +35,13 @@ export async function aiReadLyrics(text: string, title: string, artist: string):
     let out = "";
     for await (const event of stream) {
       if (event.type === "response.output_text.delta") out += event.delta;
-      if (event.type === "response.refusal.delta") throw new ProcessingPaused("Lyric reading declined");
+      if (event.type === "response.refusal.delta") throw new SongBlocked("lyric_reading_declined");
     }
     const j = JSON.parse(out) as AiReading;
     const themes = j.themes.filter((t) => THEME_NAMES.includes(t)).slice(0, 3);
     return { themes, valence: Math.max(-1, Math.min(1, Math.round(j.valence * 100) / 100)), about: j.about.slice(0, 120) };
   } catch (e) {
-    if (e instanceof GatewayError || e instanceof ProcessingPaused) throw e;
+    if (e instanceof GatewayError || e instanceof ProcessingPaused || e instanceof SongBlocked) throw e;
     console.error("AI lyrics error", String(e));
     return null;
   }
