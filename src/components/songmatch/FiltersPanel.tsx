@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RotateCcw, Sparkles } from "lucide-react";
+import { Languages, RotateCcw, Sparkles } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { DEFAULT_WEIGHTS } from "@/lib/songmatch/store";
@@ -79,6 +79,13 @@ export function FiltersPanel({ filters: f, setFilters, weights, setWeights, refe
             Restore balanced priorities
           </button>
         </div>
+      </Section>
+
+      <Section title="Language">
+        <label className="flex items-center justify-between gap-3 rounded-xl bg-accent/60 p-3 text-sm">
+          <span className="flex items-center gap-2"><Languages className="h-4 w-4 text-primary" /> Same language as your song</span>
+          <Switch aria-label="Same language as your song" checked={f.sameLanguage} onCheckedChange={(v) => set({ sameLanguage: v })} />
+        </label>
       </Section>
 
       <Section title="Artist">

@@ -251,6 +251,10 @@ export async function candidateList(ref: Track, extraGenres: string[] = []): Pro
     listenerTracks(ref),
   ]);
   const aliasTops = await pool(aliases, 3, (a) => cached(`/artist/${a["id"]}/top?limit=10`));
+  // The top list sometimes comes back short, so also search each of the artist's profiles by name.
+  const ownIds = new Set([ref.artistId, ...aliases.map((a) => String(a["id"]))]);
+  const names = [ref.artist, ...aliases.map((a) => String(a["name"]))];
+  const byName = await pool(names, 3, (n) => cached(`/search?q=${enc(`artist:"${n}"`)}&limit=15`));
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
   const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
@@ -263,6 +267,8 @@ export async function candidateList(ref: Track, extraGenres: string[] = []): Pro
   };
   ((own?.["data"] ?? []) as J[]).slice(0, 12).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   aliasTops.forEach((r) => ((r?.["data"] ?? []) as J[]).slice(0, 8).forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
+  byName.forEach((r) => ((r?.["data"] ?? []) as J[]).filter((t) => ownIds.has(String(t["artist"]?.["id"]))).slice(0, 8)
+    .forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   // songs listeners commonly pair with this one online, even across genres (e.g. About You → The Night We Met)
   listeners.forEach((t) => add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t));

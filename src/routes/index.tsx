@@ -609,6 +609,8 @@ function activeChips(f: Filters, refArtist: string, set: (fn: (f: Filters) => Fi
   f.genres.forEach((g) =>
     out.push({ label: g, remove: () => set((p) => ({ ...p, genres: p.genres.filter((x) => x !== g) })) }),
   );
+  if (!f.sameLanguage)
+    out.push({ label: "Any language", remove: () => set((p) => ({ ...p, sameLanguage: true })) });
   if (f.years[0] !== YEAR_BOUNDS[0] || f.years[1] !== YEAR_BOUNDS[1])
     out.push({ label: `${f.years[0]}–${f.years[1]}`, remove: () => set((p) => ({ ...p, years: [...YEAR_BOUNDS] })) });
   return out;

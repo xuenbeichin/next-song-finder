@@ -108,6 +108,8 @@ export interface Filters {
   preferUnderground: boolean;
   genres: string[];
   years: [number, number];
+  /** Only songs sung in the same language as the reference (on by default). */
+  sameLanguage: boolean;
   sort: SortKey;
 }
 

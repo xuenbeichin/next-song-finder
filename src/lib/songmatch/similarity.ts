@@ -14,6 +14,7 @@ import { moodLabel } from "./lyric-themes";
 import { listenWhen } from "./listen-when";
 import { chordSimilarity, mainLoop } from "./chords";
 import { pitchSimilarity } from "./timbre";
+import { sameLanguage } from "./language";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const pct = (x: number) => Math.round(clamp01(x) * 100);
@@ -225,7 +226,8 @@ export const rankScore = (r: Recommendation, preferUnderground: boolean) =>
 const dim = (r: Recommendation, d: Dimension) => (r.known[d] ? r.scores[d] : -1);
 
 export function applyFilters(recs: Recommendation[], f: Filters, ref: Track): Recommendation[] {
-  const out = recs.filter((r) => {
+  const pool = f.sameLanguage === false ? recs : sameLanguage(recs, ref);
+  const out = pool.filter((r) => {
     const t = r.track;
     if (f.artistMode === "exclude-ref" && t.artistId === ref.artistId) return false;
     if (f.artistMode === "choose" && f.artists.length && !f.artists.includes(t.artist)) return false;

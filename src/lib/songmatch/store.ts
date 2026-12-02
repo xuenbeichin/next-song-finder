@@ -11,6 +11,7 @@ export const DEFAULT_FILTERS: Filters = {
   preferUnderground: false,
   genres: [],
   years: [...YEAR_BOUNDS],
+  sameLanguage: true,
   sort: "best",
 };
 
@@ -53,7 +54,7 @@ export function addHistory(t: Track) {
 export const clearHistory = () => historyStore.set([]);
 
 const savedStore = createStore<Track[]>("songmatch:saved:v2", []);
-const filtersStore = createStore<Filters>("songmatch:filters:v4", DEFAULT_FILTERS);
+const filtersStore = createStore<Filters>("songmatch:filters:v5", DEFAULT_FILTERS);
 const weightsStore = createStore<Weights>("songmatch:weights:v5", DEFAULT_WEIGHTS);
 
 function useStore<T>(s: ReturnType<typeof createStore<T>>) {

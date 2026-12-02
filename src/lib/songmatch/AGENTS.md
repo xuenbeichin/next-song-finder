@@ -6,3 +6,5 @@
 - Sound scans weight the loudest ~10s (chorus) 65%; scans lacking `spectrum` are redone (isCurrentSound). Whole-clip averages made songs alike.
 - ListenBrainz listener-paired songs join candidates (≤3/artist, exact matches, no boost).
 - Sound scans always fetch a freshly signed preview link (stored links expire); an AI lyric reply that isn't valid JSON counts as a definitive refusal (word list or missing lyrics), never a retry.
+- Same-language filtering is a display filter (language.ts), not a score; unknown languages and the reference artist are kept, and an artist with any CJK-script song counts as that language.
+- Candidate search also searches the reference artist's profiles by name, because their top-songs list sometimes comes back short.
