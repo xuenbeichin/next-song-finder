@@ -75,6 +75,11 @@ export function grooveScore(a: number, b: number): number {
 }
 
 const near = (a: number, b: number) => 1 - Math.abs(a - b);
+/** Hook spectrum shape closeness on a log scale (so quiet air/sub bands still count); 1 = same balance. */
+export function spectrumMatch(a: number[], b: number[]): number {
+  const d = a.reduce((s, v, i) => s + Math.abs(Math.log10(v + 0.002) - Math.log10((b[i] ?? 0) + 0.002)), 0) / a.length;
+  return clamp01(1 - d / 0.6);
+}
 /** Stricter closeness for instrument presence: a gap of half the range already counts as different. */
 export const presenceMatch = (a: number, b: number) => clamp01(1 - Math.abs(a - b) / 0.5);
 const level = (x: number) => (x >= 0.6 ? "strong" : x >= 0.3 ? "some" : "little");
@@ -89,7 +94,11 @@ function compositionOf(ref: Track, t: Track): Scored {
   const parts: { name: string; w: number; score: number; note: string }[] = [];
   const pa = ref.timbre?.profile, pb = t.timbre?.profile;
   if (pa && pb) {
-    const texture = (near(pa.bright, pb.bright) + near(pa.tonal, pb.tonal) + near(pa.perc, pb.perc)) / 3;
+    const broad = (near(pa.bright, pb.bright) + near(pa.tonal, pb.tonal) + near(pa.perc, pb.perc)) / 3;
+    // chorus-focused detail: the hook's band-by-band spectrum shape and how much it lifts over the verse
+    const detail = pa.spectrum && pb.spectrum ? spectrumMatch(pa.spectrum, pb.spectrum) : null;
+    const lift = typeof pa.lift === "number" && typeof pb.lift === "number" ? presenceMatch(pa.lift, pb.lift) : null;
+    const texture = detail === null ? broad : broad * 0.4 + detail * 0.4 + (lift ?? detail) * 0.2;
     parts.push({ name: "sound texture", w: 45, score: texture, note: `texture ${pct(texture)}%` });
     // presence-weighted: instruments that are prominent in the original matter most
     // drums count as an instrument family too; whichever song has a family prominent decides its weight,
@@ -121,7 +130,7 @@ function compositionOf(ref: Track, t: Track): Scored {
   if (!parts.length) return [null, { text: "", confidence: "metadata", basis: "" }];
   const W = parts.reduce((s, p) => s + p.w, 0);
   const score = parts.reduce((s, p) => s + p.w * p.score, 0) / W;
-  const scanNote = pa && pb ? "Sound texture and instruments are estimated from each 30-second preview (broad sound families, not exact instruments)." : "";
+  const scanNote = pa && pb ? "Sound texture and instruments are estimated from each 30-second preview, focused on its chorus (broad sound families, not exact instruments)." : "";
   return [pct(score), {
     text: `${parts.map((p) => p.note).filter(Boolean).join(" · ") || "Similar loudness"}.`,
     confidence: "estimated",

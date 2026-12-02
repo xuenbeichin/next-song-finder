@@ -141,6 +141,36 @@ async function fetchInstruments(isrc: string): Promise<Credits | null> {
   }
 }
 
+/**
+ * Songs real listeners play alongside this recording (ListenBrainz open listening data, CC0).
+ * Used only to find candidates; every one is still scored on its own sound, genre and theme.
+ */
+export async function listenerSimilar(isrc: string): Promise<{ title: string; artist: string }[]> {
+  try {
+    await (mbChain = mbChain.then(() => new Promise((r) => setTimeout(r, 1100))));
+    const res = await fetch(`https://musicbrainz.org/ws/2/isrc/${encodeURIComponent(isrc)}?fmt=json`, {
+      headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return [];
+    const ids = (((await res.json()) as { recordings?: { id: string }[] }).recordings ?? []).slice(0, 3).map((r) => r.id);
+    if (!ids.length) return [];
+    const lb = await fetch(`https://labs.api.listenbrainz.org/similar-recordings/json?recording_mbids=${ids.join(",")}` +
+      "&algorithm=session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30",
+      { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!lb.ok) return [];
+    const rows = (await lb.json()) as { recording_name?: string; artist_credit_name?: string; score?: number }[];
+    const seen = new Set<string>(), out: { title: string; artist: string }[] = [];
+    for (const r of [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))) {
+      if (!r.recording_name || !r.artist_credit_name) continue;
+      const k = `${r.recording_name.toLowerCase()}|${r.artist_credit_name.toLowerCase()}`;
+      if (!seen.has(k)) { seen.add(k); out.push({ title: r.recording_name, artist: r.artist_credit_name }); }
+    }
+    return out.slice(0, 20);
+  } catch (e) {
+    console.error("Listener-similar lookup failed", e);
+    return [];
+  }
+}
+
 type MbTag = { name: string; count: number };
 type MbRec = { isrcs?: string[]; tags?: MbTag[]; "artist-credit"?: { artist?: { id: string } }[] };
 

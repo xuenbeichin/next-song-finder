@@ -1,6 +1,7 @@
 import type { Track } from "./types";
 import { applePreview } from "./apple.server";
 import { providerPace } from "./provider-pacing.server";
+import { listenerSimilar } from "./open-data.server";
 
 const API = "https://api.deezer.com";
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -215,16 +216,34 @@ async function aliasProfiles(name: string, artistId: string): Promise<J[]> {
   return out.slice(0, 3);
 }
 
+const simple = (x: string) => x.toLowerCase().normalize("NFKD").replace(/\(.*?\)|\[.*?\]|feat\..*$/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Catalog matches for songs listeners pair with the reference; only exact title + artist matches are kept. */
+async function listenerTracks(ref: Track): Promise<Track[]> {
+  if (!ref.isrc) return [];
+  const pairs = await listenerSimilar(ref.isrc);
+  const found = await pool(pairs.slice(0, 16), 4, async (p) => {
+    const r = await cached(`/search?q=${enc(`track:"${p.title}" artist:"${p.artist}"`)}&limit=5`);
+    const hit = ((r?.["data"] ?? []) as J[]).find((t) => simple(String(t["title"])) === simple(p.title) &&
+      (simple(String(t["artist"]?.["name"])) === simple(p.artist) || isAliasName(String(t["artist"]?.["name"]), p.artist)));
+    return hit ? toTrack(hit) : null;
+  });
+  const perArtist = new Map<string, number>();
+  // at most 3 per artist so one hugely streamed artist can't crowd out the rest
+  return found.filter((t): t is Track => !!t && (perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + 1).get(t.artistId)! <= 3));
+}
+
 /**
  * Candidates: the reference artist (including their other catalog profiles), artists their fans also play, and same-theme songs from public playlists.
  * Returned un-enriched so the browser can start lyrics and enrichment in parallel batches right away.
  */
 export async function candidateList(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
-  const [related, own, themed, aliases] = await Promise.all([
+  const [related, own, themed, aliases, listeners] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
     cached(`/artist/${ref.artistId}/top?limit=15`),
     themePlaylistTracks(ref, extraGenres),
     aliasProfiles(ref.artist, ref.artistId),
+    listenerTracks(ref),
   ]);
   const aliasTops = await pool(aliases, 3, (a) => cached(`/artist/${a["id"]}/top?limit=10`));
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
@@ -240,6 +259,8 @@ export async function candidateList(ref: Track, extraGenres: string[] = []): Pro
   ((own?.["data"] ?? []) as J[]).slice(0, 12).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   aliasTops.forEach((r) => ((r?.["data"] ?? []) as J[]).slice(0, 8).forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
+  // songs listeners commonly pair with this one online, even across genres (e.g. About You → The Night We Met)
+  listeners.forEach((t) => add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t));
   const related_n = list.length;
   themed.forEach((t) => { if (list.length < related_n + 50) add(t.artistId === ref.artistId ? { ...t, relatedRank: -1 } : t); });
   return list.slice(0, 96);

@@ -3,7 +3,7 @@ import { THEMES } from "./lyric-themes";
 import type { Track } from "./types";
 
 export const FEATURE_VERSION = 1;
-export const SCORING_VERSION = 2;
+export const SCORING_VERSION = 3;
 export const ANALYSIS_CHECKS = ["details", "lyrics", "style", "sound"] as const;
 export type AnalysisChecks = Partial<Record<(typeof ANALYSIS_CHECKS)[number], boolean>>;
 export interface DiscoverySnapshot {
@@ -55,13 +55,16 @@ export function expandedDiscovery(base: DiscoveryResponse, extra?: DiscoveryResp
   return { ...base, snapshot: { ...snapshot, candidates: [...songs.values()] } };
 }
 
+/** Sound scans from before the chorus-focused scanner lack the hook spectrum and are redone. */
+export const isCurrentSound = (t: Track) => !t.timbre?.profile || Array.isArray(t.timbre.profile.spectrum);
+
 export function reusableChecks(before: Track, after: Track, checks: AnalysisChecks): AnalysisChecks {
   const equal = (a: unknown[], b: unknown[]) => JSON.stringify(a) === JSON.stringify(b);
   return {
     details: true,
     lyrics: !!checks.lyrics && equal([before.title, before.artist, before.durationSec], [after.title, after.artist, after.durationSec]),
     style: !!checks.style && equal([before.isrc, before.artistId], [after.isrc, after.artistId]),
-    sound: !!checks.sound && equal([before.previewUrl?.split("?")[0], before.durationSec], [after.previewUrl?.split("?")[0], after.durationSec]),
+    sound: !!checks.sound && isCurrentSound(before) && equal([before.previewUrl?.split("?")[0], before.durationSec], [after.previewUrl?.split("?")[0], after.durationSec]),
   };
 }
 

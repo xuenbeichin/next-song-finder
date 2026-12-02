@@ -7,7 +7,7 @@ import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
 import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
 import { checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
-  normalizedGenres, processingFailure, reusableChecks, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
+  normalizedGenres, processingFailure, reusableChecks, isCurrentSound, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
   type DiscoveryResponse } from "./discovery";
 import type { Track } from "./types";
 
@@ -112,7 +112,7 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
     details_at: catalogRow.data && Date.now() - Date.parse(catalogRow.data.details_at) < 86400000 ? catalogRow.data.details_at : now(), updated_at: now() }, { onConflict: "track_id" });
   assertOk(catalogWrite.error);
   const isSame = old?.input_hash === hash && old.version === FEATURE_VERSION;
-  if (isSame && old && checksComplete(parsed<AnalysisChecks>(old.checks))) {
+  if (isSame && old && checksComplete(parsed<AnalysisChecks>(old.checks)) && isCurrentSound(parsed<Track>(old.payload))) {
     return { track: { ...parsed<Track>(old.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }, checks: parsed<AnalysisChecks>(old.checks), blocked: false, row: old };
   }
   // A refusal for unchanged inputs is kept, never replayed automatically.

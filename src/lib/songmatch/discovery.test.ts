@@ -7,7 +7,7 @@ import type { Track } from "./types";
 
 const track = (id: string): Track => ({ id, title: "Song", artist: "Artist", artistId: "1", genres: ["Pop"], popularity: 50, links: {},
   lyrics: { status: "found", themes: ["Heartbreak"], valence: -0.5, cues: {} },
-  chords: { status: "unclear" }, timbre: { status: "unclear", profile: { bass: 0.5, harmonic: 0.8, bright: 0.2, perc: 0.4, tonal: 0.8, bpm: 90, chroma: Array.from({ length: 12 }, () => 1 / 12) } },
+  chords: { status: "unclear" }, timbre: { status: "unclear", profile: { bass: 0.5, harmonic: 0.8, bright: 0.2, perc: 0.4, tonal: 0.8, bpm: 90, chroma: Array.from({ length: 12 }, () => 1 / 12), spectrum: [0.1, 0.2, 0.5, 0.15, 0.05], lift: 0.3 } },
 });
 const done = { details: true, lyrics: true, style: true, sound: true };
 
@@ -70,6 +70,12 @@ describe("shared discovery", () => {
   it("recomputes sound only for a changed preview", () => {
     const before = { ...track("1"), previewUrl: "https://cdnt-preview.dzcdn.net/a.mp3" };
     expect(reusableChecks(before, { ...before, previewUrl: "https://cdnt-preview.dzcdn.net/b.mp3" }, done)).toEqual({ ...done, sound: false });
+  });
+  it("redoes sound scans made before the chorus-focused scanner", () => {
+    const before = track("1");
+    const old: Track = { ...before, timbre: { status: "unclear", profile: { bass: 0.5, harmonic: 0.8, bright: 0.2, perc: 0.4, tonal: 0.8 } } };
+    expect(reusableChecks(old, old, done).sound).toBe(false);
+    expect(reusableChecks(before, before, done).sound).toBe(true);
   });
   it("stores absent evidence as masked null, not a fabricated zero vector", () => {
     const absent: Track = { id: "2", title: "Song", artist: "Artist", artistId: "1", genres: [], popularity: 50, links: {}, lyrics: { status: "missing" }, timbre: { status: "unavailable" } };

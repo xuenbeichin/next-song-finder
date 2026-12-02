@@ -64,7 +64,7 @@ export async function readAnalysis(ids: string[]): Promise<Record<string, Cached
 }
 
 /** A scan is current once it carries the harmony fingerprint (or found nothing to fingerprint). */
-const isCurrentScan = (t: TimbreInfo) => t.status === "unavailable" || !t.profile || Array.isArray(t.profile.chroma);
+const isCurrentScan = (t: TimbreInfo) => t.status === "unavailable" || !t.profile || Array.isArray(t.profile.chroma) && Array.isArray(t.profile.spectrum);
 
 type Row = Database["public"]["Tables"]["song_analysis"]["Insert"];
 async function upsert(rows: Row[]) {
