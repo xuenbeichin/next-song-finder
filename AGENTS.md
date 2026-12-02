@@ -30,5 +30,4 @@
 - Candidate search treats artist profiles whose names differ only by an added other-script translation (e.g. "LBI" / "LBI利比") as the same performer (isAliasName in deezer.server.ts).
 - Style tags use MusicBrainz search with ~20 ISRCs/artist ids per request (styleTagsBatch) to respect its 1 req/s limit; previews are downloaded once and shared by the chord and sound scans (preview-audio.ts); LRCLIB lookups honour Retry-After and the AI lyric reading runs outside the LRCLIB queue.
 - Production build keeps `.wasm?module` external in the ssr pass; nitro bundles it as a precompiled module (unwasm there broke it).
-- Deezer album lookups that return no data are permanent catalog gaps: enrich() continues without album genres instead of throwing, because one unlisted album otherwise paused whole searches.
-- A search paused by song-level failures is re-queued (attempts reset) when anyone opens it again; only system-wide pauses (paused_reason) wait for owner recovery.
+- Unlisted Deezer albums don't throw in enrich() (they paused whole searches); song-level-paused searches re-queue on revisit, system pauses wait for owner recovery.
