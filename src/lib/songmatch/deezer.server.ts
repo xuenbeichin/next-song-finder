@@ -72,7 +72,8 @@ export function toTrack(t: J): Track {
   const q = `${t["title"]} ${t["artist"]?.name ?? ""}`;
   return {
     id: String(t["id"]),
-    title: t["title_short"] || t["title"],
+    // The full catalog title retains remix/version identifiers; title_short can erase them.
+    title: t["title"] || t["title_short"],
     artist: t["artist"]?.name ?? "Unknown artist",
     artistId: String(t["artist"]?.id ?? ""),
     album: t["album"]?.title,
@@ -243,18 +244,20 @@ async function listenerTracks(ref: Track): Promise<Track[]> {
  * Returned un-enriched so the browser can start lyrics and enrichment in parallel batches right away.
  */
 export async function candidateList(ref: Track, extraGenres: string[] = []): Promise<Track[]> {
-  const [related, own, themed, aliases, listeners] = await Promise.all([
+  const [related, own, themed, aliases, listeners, versions] = await Promise.all([
     cached(`/artist/${ref.artistId}/related?limit=20`),
     cached(`/artist/${ref.artistId}/top?limit=15`),
     themePlaylistTracks(ref, extraGenres),
     aliasProfiles(ref.artist, ref.artistId),
     listenerTracks(ref),
+    get(`/search?q=${enc(`${ref.title} ${ref.artist}`)}&limit=25`),
   ]);
   const aliasTops = await pool(aliases, 3, (a) => cached(`/artist/${a["id"]}/top?limit=10`));
   // The top list sometimes comes back short, so also search each of the artist's profiles by name.
   const ownIds = new Set([ref.artistId, ...aliases.map((a) => String(a["id"]))]);
   const names = [ref.artist, ...aliases.map((a) => String(a["name"]))];
-  const byName = await pool(names, 3, (n) => cached(`/search?q=${enc(`artist:"${n}"`)}&limit=15`));
+  // Plain names work across scripts; fielded artist queries can return empty/unrelated results.
+  const byName = await pool(names, 3, (n) => get(`/search?q=${enc(n)}&limit=50`));
   const artists = ((related?.["data"] ?? []) as J[]).slice(0, 12);
   const tops = await pool(artists, 4, (a) => cached(`/artist/${a["id"]}/top?limit=2`));
   const seen = new Set<string>([ref.id, `${ref.title.toLowerCase()}|${ref.artist.toLowerCase()}`]);
@@ -265,9 +268,11 @@ export async function candidateList(ref: Track, extraGenres: string[] = []): Pro
     seen.add(t.id); seen.add(key);
     list.push(t);
   };
+  ((versions?.["data"] ?? []) as J[]).filter((t) => ownIds.has(String(t["artist"]?.["id"]))).slice(0, 12)
+    .forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   ((own?.["data"] ?? []) as J[]).slice(0, 12).forEach((t) => add({ ...toTrack(t), relatedRank: -1 }));
   aliasTops.forEach((r) => ((r?.["data"] ?? []) as J[]).slice(0, 8).forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
-  byName.forEach((r) => ((r?.["data"] ?? []) as J[]).filter((t) => ownIds.has(String(t["artist"]?.["id"]))).slice(0, 8)
+  byName.forEach((r) => ((r?.["data"] ?? []) as J[]).filter((t) => ownIds.has(String(t["artist"]?.["id"]))).slice(0, 12)
     .forEach((t) => add({ ...toTrack(t), relatedRank: -1 })));
   tops.forEach((r, i) => ((r?.["data"] ?? []) as J[]).forEach((t) => add({ ...toTrack(t), relatedRank: i })));
   // songs listeners commonly pair with this one online, even across genres (e.g. About You → The Night We Met)

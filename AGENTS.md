@@ -30,3 +30,4 @@
 - Production build keeps `.wasm?module` external in the ssr pass; nitro bundles it as a precompiled module (unwasm there broke it).
 - Filters sheet edits apply only on "Apply filters" (sort stays instant); instrument presence includes drums with a strict gap (presenceMatch).
 - Use currentChecksComplete for discovery eligibility and publication so older sound scans cannot enter new-scoring snapshots.
+- Candidate refreshes search plain artist names and the reference title, filter by known performer IDs, and retain full version titles; fielded artist queries fail across scripts and short titles erase remixes. Versions receive no score boost.

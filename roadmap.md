@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Fix plain-name artist discovery and include reference remixes without ranking boosts — 77 tests passed
+- [x] Reset Jumping Machine discovery and verify 烂片剧情 and remix inclusion — desktop/phone: 烂片剧情 #2 (73%); WUKONG remix in More from LBI (41%), missing lyric evidence; no forced #1
+
 - [x] Chorus-weighted detailed sound scan and listener-paired candidate discovery
 - [x] Reject outdated sound scans throughout queue selection and snapshot publication
 - [ ] Fresh About You end-to-end ranking check — search stalled; deployed processor still runs the previous scanner
