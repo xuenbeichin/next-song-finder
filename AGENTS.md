@@ -31,3 +31,5 @@
 - Style tags use MusicBrainz search with ~20 ISRCs/artist ids per request (styleTagsBatch) to respect its 1 req/s limit; previews are downloaded once and shared by the chord and sound scans (preview-audio.ts); LRCLIB lookups honour Retry-After and the AI lyric reading runs outside the LRCLIB queue.
 - Production build keeps `.wasm?module` external in the ssr pass; nitro bundles it as a precompiled module (unwasm there broke it).
 - Unlisted Deezer albums don't throw in enrich() (they paused whole searches); song-level-paused searches re-queue on revisit, system pauses wait for owner recovery.
+- Filter/priority edits are staged in the Filters sheet and only take effect on "Apply filters"; sort stays instant.
+- Composition instrument presence includes drums and uses a strict gap (presenceMatch) so a different instrument mix is a real difference.

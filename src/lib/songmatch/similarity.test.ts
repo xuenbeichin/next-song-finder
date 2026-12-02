@@ -8,6 +8,13 @@ const mk = (p: Partial<Track>): Track => ({ id: "1", title: "t", artist: "a", ar
 const ref = mk({ id: "1", artistId: "10", genres: ["Alternative", "Rock"], bpm: 120, gain: -8, durationSec: 240 });
 
 describe("similarity", () => {
+  it("a different instrument mix scores lower on composition than the same mix", () => {
+    const prof = (harmonic: number, perc: number) => ({ status: "found" as const, profile: { bass: 0.9, harmonic, bright: 0, perc, tonal: 0.55 }, detected: [] });
+    const r = mk({ id: "1", timbre: prof(0, 0.4) });
+    const same = categoryBreakdown(r, mk({ id: "2", timbre: prof(0, 0.4) })).scores.composition;
+    const keysNoDrums = categoryBreakdown(r, mk({ id: "3", timbre: prof(0.5, 0) })).scores.composition;
+    expect(same).toBeGreaterThan(keysNoDrums + 20);
+  });
   it("weights the overall score by chosen priorities", () => {
     const s = { theme: 100, genre: 0, composition: 0 };
     expect(weightedScore(s, { theme: 100, genre: 0, composition: 0 })).toBe(100);

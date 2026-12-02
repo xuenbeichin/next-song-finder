@@ -75,6 +75,9 @@ function Discover() {
   const [refError, setRefError] = useState(false);
   const [filters, setFilters] = useFilters();
   const [weights, setWeights] = useWeights();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftFilters, setDraftFilters] = useState(filters);
+  const [draftWeights, setDraftWeights] = useState(weights);
   const [error, setError] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -208,16 +211,26 @@ function Discover() {
   const refArtist = reference?.artist ?? "this artist";
   const chips = activeChips(filters, refArtist, setFilters);
   const resetAll = () => setFilters(DEFAULT_FILTERS);
+  // Filter changes are staged in the panel and only take effect when "Apply filters" is pressed.
+  const openFilters = (open: boolean) => {
+    if (open) { setDraftFilters(filters); setDraftWeights(weights); }
+    setFiltersOpen(open);
+  };
+  const applyDraft = () => {
+    setFilters({ ...draftFilters, sort: filters.sort });
+    setWeights(draftWeights);
+    setFiltersOpen(false);
+  };
   const panel = (
     <FiltersPanel
-      filters={filters}
-      setFilters={setFilters}
-      weights={weights}
-      setWeights={setWeights}
+      filters={draftFilters}
+      setFilters={setDraftFilters}
+      weights={draftWeights}
+      setWeights={setDraftWeights}
       referenceArtist={refArtist}
       artists={artists}
       genres={genres}
-      onReset={resetAll}
+      onReset={() => setDraftFilters(DEFAULT_FILTERS)}
     />
   );
 
@@ -379,7 +392,7 @@ function Discover() {
                       </option>
                     ))}
                   </select>
-                  <Sheet>
+                  <Sheet open={filtersOpen} onOpenChange={openFilters}>
                     <SheetTrigger asChild>
                       <button
                         type="button"
@@ -401,6 +414,15 @@ function Discover() {
                       <SheetTitle className="sr-only">Filters and priorities</SheetTitle>
                       {isMobile && <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-muted" aria-hidden />}
                       <div className="pt-4">{panel}</div>
+                      <div className="sticky bottom-0 -mx-6 mt-2 border-t border-border bg-card px-6 pb-2 pt-3">
+                        <button
+                          type="button"
+                          onClick={applyDraft}
+                          className="min-h-11 w-full rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+                        >
+                          Apply filters
+                        </button>
+                      </div>
                     </SheetContent>
                   </Sheet>
                 </div>

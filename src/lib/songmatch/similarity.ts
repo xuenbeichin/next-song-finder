@@ -75,6 +75,8 @@ export function grooveScore(a: number, b: number): number {
 }
 
 const near = (a: number, b: number) => 1 - Math.abs(a - b);
+/** Stricter closeness for instrument presence: a gap of half the range already counts as different. */
+export const presenceMatch = (a: number, b: number) => clamp01(1 - Math.abs(a - b) / 0.5);
 const level = (x: number) => (x >= 0.6 ? "strong" : x >= 0.3 ? "some" : "little");
 
 /**
@@ -90,9 +92,11 @@ function compositionOf(ref: Track, t: Track): Scored {
     const texture = (near(pa.bright, pb.bright) + near(pa.tonal, pb.tonal) + near(pa.perc, pb.perc)) / 3;
     parts.push({ name: "sound texture", w: 45, score: texture, note: `texture ${pct(texture)}%` });
     // presence-weighted: instruments that are prominent in the original matter most
-    const keys = ["bass", "harmonic", "bright"] as const;
-    const wts = keys.map((k) => 0.3 + pa[k]);
-    const inst = keys.reduce((s, k, i) => s + wts[i]! * near(pa[k], pb[k]), 0) / wts.reduce((s, x) => s + x, 0);
+    // drums count as an instrument family too; whichever song has a family prominent decides its weight,
+    // so an added piano/strings layer or missing drums is a real difference, not a near-match
+    const keys = ["bass", "harmonic", "bright", "perc"] as const;
+    const wts = keys.map((k) => 0.3 + Math.max(pa[k], pb[k]));
+    const inst = keys.reduce((s, k, i) => s + wts[i]! * presenceMatch(pa[k], pb[k]), 0) / wts.reduce((s, x) => s + x, 0);
     parts.push({ name: "instruments", w: 35, score: inst, note: `instruments ${pct(inst)}% (${level(pb.bass)} bass, ${level(pb.harmonic)} keys/guitar/synth)` });
   }
   // catalog tempo first; otherwise the tempo measured from the preview
