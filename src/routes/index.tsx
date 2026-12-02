@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,9 +12,8 @@ import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { DiscoveryResponse } from "@/lib/songmatch/discovery";
 import { discoveryQuery } from "@/lib/songmatch/discovery-query";
-import { SCORING_VERSION, normalizedGenres } from "@/lib/songmatch/discovery";
+import { SCORING_VERSION, expandedDiscovery, expansionGenres } from "@/lib/songmatch/discovery";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
 import { displayGenres } from "@/lib/songmatch/genre-profile";
 import {
@@ -57,7 +56,6 @@ export const Route = createFileRoute("/")({
 });
 
 const PAGE = 10;
-const PROCESSING: DiscoveryResponse = { status: "processing", pct: 0, snapshot: null };
 
 const SORTS: { v: SortKey; label: string }[] = [
   { v: "best", label: "Best overall match" },
@@ -85,17 +83,14 @@ function Discover() {
   const [history] = useHistory();
   const [saved] = useSaved();
   const client = useQueryClient();
-  const extraGenres = normalizedGenres(filters.genres.slice(0, 3));
-  const extraKey = extraGenres.join("|");
-  const selection = `${ref ?? ""}:${extraKey}`;
-  const previousSelection = useRef(selection);
-  const applicableRevision = previousSelection.current === selection ? revision : undefined;
-  const query = discoveryQuery(ref, extraGenres, applicableRevision);
   // Only the loader's query may suspend: genre filters come from this device's saved settings after hydration,
   // and suspending on that different key mid-hydration blanks the page.
   const base = useSuspenseQuery(discoveryQuery(ref, [], revision));
+  const extraGenres = expansionGenres(filters.genres, base.data.snapshot?.reference ?? reference);
+  const extraKey = extraGenres.join("|");
+  const query = discoveryQuery(ref, extraGenres);
   const extra = useQuery({ ...query, enabled: !!extraKey });
-  const shared = { data: extraKey ? (extra.data ?? PROCESSING) : base.data };
+  const shared = { data: expandedDiscovery(base.data, extraKey ? extra.data : undefined) };
   const snapshot = shared.data.snapshot;
   const ready = !!snapshot && snapshot.scoringVersion === SCORING_VERSION;
   const candidates = snapshot?.candidates ?? null;
@@ -103,14 +98,6 @@ function Discover() {
   const refWithChords = snapshot?.reference ?? reference;
   const withChords = (track: Track) => track;
   const progress = { pct: shared.data.pct, stage: "Finding your matches" };
-  const loadingExtra = !!extraKey && !ready;
-
-  useEffect(() => {
-    if (previousSelection.current !== selection) {
-      previousSelection.current = selection;
-      if (revision) void navigate({ search: { ...(ref ? { ref } : {}) }, replace: true });
-    }
-  }, [selection, revision]);
 
   useEffect(() => {
     let live = true;
@@ -125,14 +112,23 @@ function Discover() {
   }, [ref, snapshot?.revision, attempt]);
 
   useEffect(() => {
-    if (!ref || applicableRevision) return;
+    if (!ref || revision) return;
     let live = true;
     setError(false);
-    dataSource.startDiscovery(ref, extraGenres).then((response) => {
-      if (live && !snapshot) client.setQueryData(query.queryKey, response);
+    dataSource.startDiscovery(ref, []).then((response) => {
+      if (live && !base.data.snapshot) client.setQueryData(discoveryQuery(ref, []).queryKey, response);
     }, () => live && setError(true));
     return () => { live = false; };
-  }, [ref, extraKey, applicableRevision, attempt]);
+  }, [ref, revision, attempt]);
+
+  useEffect(() => {
+    if (!ref || !extraKey) return;
+    let live = true;
+    dataSource.startDiscovery(ref, extraGenres).then((response) => {
+      if (live) client.setQueryData(query.queryKey, response);
+    }, () => { /* Expansion failure must not hide the completed base matches. */ });
+    return () => { live = false; };
+  }, [ref, extraKey, attempt]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -477,7 +473,7 @@ function Discover() {
                     )}
                   </div>
                 )}
-                {error || shared.data.status === "unavailable" ? (
+                {(!ready && error) || shared.data.status === "unavailable" ? (
                   <Empty
                     icon={<AlertTriangle className="h-6 w-6" />}
                     title="Recommendations didn't load"
@@ -494,7 +490,7 @@ function Discover() {
                 ) : !ready ? (
                   <LoadingBar
                     pct={progress.pct}
-                    stage={loadingExtra ? "Adding songs from your chosen genres" : progress.stage}
+                    stage={progress.stage}
                   />
                 ) : results.length === 0 ? (
                   <Empty

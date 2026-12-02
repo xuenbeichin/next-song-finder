@@ -1,4 +1,4 @@
-import { genreProfile } from "./genre-profile";
+import { displayGenres, genreProfile } from "./genre-profile";
 import { THEMES } from "./lyric-themes";
 import type { Track } from "./types";
 
@@ -21,6 +21,23 @@ export interface DiscoveryResponse {
 export const normalizedGenres = (genres: string[]) => [...new Set(genres.map((g) => g.trim()).filter(Boolean))].sort();
 export const discoveryKey = (id: string, genres: string[]) => `${SCORING_VERSION}:${id}:${JSON.stringify(normalizedGenres(genres))}`;
 export const checksComplete = (checks: AnalysisChecks) => ANALYSIS_CHECKS.every((c) => checks[c] === true);
+
+/** Only expand styles not already represented by the reference. */
+export function expansionGenres(genres: string[], reference: Track | null) {
+  if (!reference) return [];
+  const known = new Set([...reference.genres, ...displayGenres(reference)].map((g) => g.toLowerCase()));
+  return normalizedGenres(genres.filter((g) => !known.has(g.trim().toLowerCase())).slice(0, 3));
+}
+
+/** Keep the pinned base inputs; add only completed, compatible extra songs. */
+export function expandedDiscovery(base: DiscoveryResponse, extra?: DiscoveryResponse): DiscoveryResponse {
+  const snapshot = base.snapshot, addition = extra?.snapshot;
+  if (!snapshot || !addition || addition.reference.id !== snapshot.reference.id ||
+    addition.scoringVersion !== snapshot.scoringVersion) return base;
+  const songs = new Map(snapshot.candidates.map((t) => [t.id, t]));
+  for (const t of addition.candidates) if (!songs.has(t.id)) songs.set(t.id, t);
+  return { ...base, snapshot: { ...snapshot, candidates: [...songs.values()] } };
+}
 
 export function reusableChecks(before: Track, after: Track, checks: AnalysisChecks): AnalysisChecks {
   const equal = (a: unknown[], b: unknown[]) => JSON.stringify(a) === JSON.stringify(b);

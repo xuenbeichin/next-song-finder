@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Fix monitoring report: genre selection hides completed matches — 21 tests and phone/desktop filter/reload checks passed
+- [ ] Fix monitoring report: one lyric refusal pauses all matching — requires approval of scoped failure and safe owner-recovery plan
+
 - [x] Backend preview analysis, database leases, bounded processing and immutable shared snapshots
 - [x] Incremental catalog upserts and versioned masked feature vectors; unchanged checks reused
 - [x] About You desktop/mobile parity and 62 tests, including LBI accuracy, missing data and retries

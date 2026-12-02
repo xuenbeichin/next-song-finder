@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checksComplete, discoveryKey, featureInput, featureVectors, reusableChecks } from "./discovery";
+import { checksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, reusableChecks, type DiscoveryResponse } from "./discovery";
 import { applyFilters, recommend } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
@@ -11,6 +11,28 @@ const track = (id: string): Track => ({ id, title: "Song", artist: "Artist", art
 const done = { details: true, lyrics: true, style: true, sound: true };
 
 describe("shared discovery", () => {
+  const base: DiscoveryResponse = { status: "ready", pct: 100, snapshot: {
+    revision: "base", scoringVersion: 2, reference: track("9"), candidates: [track("1")],
+  } };
+  it("filters the reference's own Pop genre without starting an expansion", () => {
+    expect(expansionGenres(["Pop"], track("9"))).toEqual([]);
+    expect(expansionGenres(["Pop", "Rock"], track("9"))).toEqual(["Rock"]);
+  });
+  it("keeps finished base songs while extra genre checks are pending or unavailable", () => {
+    expect(expandedDiscovery(base, { status: "processing", pct: 51, snapshot: null })).toBe(base);
+    expect(expandedDiscovery(base, { status: "unavailable", pct: 51, snapshot: null })).toBe(base);
+  });
+  it("adds completed expansion songs without replacing pinned base records", () => {
+    const extra = { ...base, snapshot: { ...base.snapshot, revision: "extra", scoringVersion: 2,
+      reference: track("9"), candidates: [{ ...track("1"), title: "Changed" }, track("2")] } };
+    const merged = expandedDiscovery(base, extra);
+    expect(merged.snapshot?.revision).toBe("base");
+    expect(merged.snapshot?.candidates.map((t) => [t.id, t.title])).toEqual([["1", "Song"], ["2", "Song"]]);
+  });
+  it("does not merge another reference's expansion", () => {
+    expect(expandedDiscovery(base, { ...base, snapshot: { revision: "other", scoringVersion: 2,
+      reference: track("8"), candidates: [track("2")] } })).toBe(base);
+  });
   it("normalizes genre order and duplicates to one shared request", () => {
     expect(discoveryKey("3631973792", ["Rock", "Pop", "Pop"])).toBe(discoveryKey("3631973792", ["Pop", "Rock"]));
   });
