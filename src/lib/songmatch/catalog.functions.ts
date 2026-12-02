@@ -45,6 +45,10 @@ export const getCatalogTrack = createServerFn({ method: "GET" })
     return { ...t, lyrics: l[t.id] };
   });
 
+export const getFreshPreview = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ id: z.string().regex(/^\d{1,15}$/), title: z.string().max(300), artist: z.string().max(300) }).parse(d))
+  .handler(async ({ data }) => dz.freshPreview(data.id, data.title, data.artist));
+
 export const getChart = createServerFn({ method: "GET" }).handler(async (): Promise<Track[]> => dz.chart());
 
 /** Candidate songs (basic details only); enrich them in batches with enrichCandidates. */

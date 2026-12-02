@@ -121,6 +121,15 @@ export async function track(id: string): Promise<Track | null> {
   return r ? enrich(toTrack(r)) : null;
 }
 
+/** Live, freshly signed preview link (stored links expire after ~20 minutes). */
+export async function freshPreview(id: string, title: string, artist: string): Promise<{ url: string; source: "Deezer" | "Apple" } | null> {
+  const r = await get(`/track/${enc(id)}`).catch(() => null);
+  const url = r?.["preview"] ? String(r["preview"]) : "";
+  if (url) return { url, source: "Deezer" };
+  const apple = await applePreview(title, artist).catch(() => null);
+  return apple ? { url: apple, source: "Apple" } : null;
+}
+
 export async function chart(): Promise<Track[]> {
   const r = await cached(`/chart/0/tracks?limit=50`);
   return ((r?.["data"] ?? []) as J[]).map(toTrack);

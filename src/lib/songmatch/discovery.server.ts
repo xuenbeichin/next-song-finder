@@ -236,7 +236,11 @@ export async function processDiscoveryTick() {
       const nextTimes = pending.map((t) => byId.get(t.id)?.retry_at).filter((t): t is string => !!t);
       const readyWork = pending.some((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now()));
       const retryAt = readyWork ? now() : nextTimes.sort()[0] ?? now();
-      const progress = await db.from("song_discovery").update({ progress: pct, status: job.remaining_ticks <= 1 ? "paused" : "running", retry_at: retryAt }).eq("discovery_key", key);
+      // Searches that keep finishing songs get a fresh tick budget, so long searches finish instead of stalling.
+      const advanced = pct > (job.progress ?? 0);
+      const outOfTicks = job.remaining_ticks <= 1 && !advanced;
+      const progress = await db.from("song_discovery").update({ progress: pct, status: outOfTicks ? "paused" : "running", retry_at: retryAt,
+        ...(advanced ? { remaining_ticks: 64, attempts: 0 } : {}) }).eq("discovery_key", key);
       assertOk(progress.error);
     }
   } catch (error) {

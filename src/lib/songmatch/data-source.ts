@@ -1,4 +1,4 @@
-import { enrichCandidates, getCachedAnalysis, getCatalogTrack, getChart, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, savePreviewScans, searchCatalog } from "./catalog.functions";
+import { enrichCandidates, getCachedAnalysis, getCatalogTrack, getChart, getFreshPreview, getGenres, getInspiredBy, getInstruments, getLyricInfo, getSimilarCandidates, getStyleTags, savePreviewScans, searchCatalog } from "./catalog.functions";
 import type { ChordInfo } from "./chords";
 import type { TimbreInfo } from "./timbre";
 import type { LyricInfo, StyleTags, Track } from "./types";
@@ -129,6 +129,9 @@ export const dataSource: MusicDataSource = {
   },
   inspiredBy: (artistIds, exclude) => getInspiredBy({ data: { artistIds, exclude } }),
   async resolvePreview(track) {
+    // Stored links are signed and expire, so ask for a fresh one at play time.
+    const fresh = await getFreshPreview({ data: { id: track.id, title: track.title, artist: track.artist } }).catch(() => null);
+    if (fresh) return { url: fresh.url };
     return track.previewUrl ? { url: track.previewUrl } : null;
   },
 };
