@@ -21,7 +21,17 @@ const schema = {
   },
 };
 
-export async function aiReadLyrics(text: string, title: string, artist: string): Promise<AiReading | "declined" | null> {
+/** Account-level AI outages (credits, access) that must never stop song matching. */
+const OUTAGE_CODES = new Set(["payment_required", "permission_denied", "configuration_error", "authentication_error"]);
+let aiOffUntil = 0;
+
+export function isAiOutage(e: { code: string; outcome?: string }) {
+  return OUTAGE_CODES.has(e.code) && e.outcome !== "unknown";
+}
+
+export async function aiReadLyrics(text: string, title: string, artist: string): Promise<AiReading | "declined" | "unavailable" | null> {
+  // While the AI is unavailable to the account, songs use the word-list reading instead of waiting.
+  if (Date.now() < aiOffUntil) return "unavailable";
   try {
     const stream = await streamResponse({
         model: "openai/gpt-6-astra",
@@ -44,6 +54,11 @@ export async function aiReadLyrics(text: string, title: string, artist: string):
     const themes = j.themes.filter((t) => THEME_NAMES.includes(t)).slice(0, 3);
     return { themes, valence: Math.max(-1, Math.min(1, Math.round(j.valence * 100) / 100)), about: j.about.slice(0, 120) };
   } catch (e) {
+    if (e instanceof GatewayError && isAiOutage(e)) {
+      aiOffUntil = Date.now() + 10 * 60_000;
+      console.error("AI lyric reading unavailable; using word list", e.code);
+      return "unavailable";
+    }
     if (e instanceof GatewayError || e instanceof ProcessingPaused || e instanceof SongBlocked) throw e;
     console.error("AI lyrics error", String(e));
     return null;
