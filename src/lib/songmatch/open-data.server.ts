@@ -31,7 +31,11 @@ export function lyricInfo(title: string, artist: string, durationSec?: number): 
     if (typeof r !== "string") return r;
     const words = readLyrics(r);
     // AI reading handles any language and metaphors; one retry, then the word list if it found anything.
-    const ai = await aiReadLyrics(r, title, artist);
+    const read = await aiReadLyrics(r, title, artist);
+    if (read === "declined") return words.themes.length
+      ? { status: "found", themes: words.themes, valence: words.valence, cues: words.cues }
+      : { status: "missing" };
+    const ai = read;
     if (ai && ai.themes.length) return { status: "found", themes: ai.themes, valence: ai.valence, cues: words.cues, about: ai.about, basis: "ai" };
     if (words.themes.length) return { status: "found", themes: words.themes, valence: words.valence, cues: words.cues };
     // The reading didn't work (e.g. non-English lyrics and the AI step failed): not a real answer, so retry later.

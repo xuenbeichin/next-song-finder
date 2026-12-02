@@ -21,7 +21,7 @@ const schema = {
   },
 };
 
-export async function aiReadLyrics(text: string, title: string, artist: string): Promise<AiReading | null> {
+export async function aiReadLyrics(text: string, title: string, artist: string): Promise<AiReading | "declined" | null> {
   try {
     const stream = await streamResponse({
         model: "openai/gpt-6-astra",
@@ -37,7 +37,10 @@ export async function aiReadLyrics(text: string, title: string, artist: string):
       if (event.type === "response.output_text.delta") out += event.delta;
       if (event.type === "response.refusal.delta") throw new SongBlocked("lyric_reading_declined");
     }
-    const j = JSON.parse(out) as AiReading;
+    let j: AiReading;
+    // A plain-text refusal instead of JSON is a definitive answer for this song, not a temporary failure.
+    try { j = JSON.parse(out) as AiReading; } catch { return out.trim() ? "declined" : null; }
+    if (!Array.isArray(j.themes) || typeof j.valence !== "number" || typeof j.about !== "string") return "declined";
     const themes = j.themes.filter((t) => THEME_NAMES.includes(t)).slice(0, 3);
     return { themes, valence: Math.max(-1, Math.min(1, Math.round(j.valence * 100) / 100)), about: j.about.slice(0, 120) };
   } catch (e) {

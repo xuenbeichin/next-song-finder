@@ -5,3 +5,4 @@
 - Unlisted Deezer albums don't throw in enrich(); song-level pauses re-queue on revisit, system pauses wait for owner recovery.
 - Sound scans weight the loudest ~10s (chorus) 65%; scans lacking `spectrum` are redone (isCurrentSound). Whole-clip averages made songs alike.
 - ListenBrainz listener-paired songs join candidates (≤3/artist, exact matches, no boost).
+- Sound scans always fetch a freshly signed preview link (stored links expire); an AI lyric reply that isn't valid JSON counts as a definitive refusal (word list or missing lyrics), never a retry.

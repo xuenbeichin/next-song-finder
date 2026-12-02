@@ -139,7 +139,9 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
       if (t.isrc.toUpperCase() in styles) { t.style = styles[t.isrc.toUpperCase()] ?? null; checks.style = true; }
     } catch (error) { failures.push(error); } })(),
     (async () => { if (checks.sound) return; try {
-      const scan = await previewAnalysis(t); t = { ...t, ...scan }; checks.sound = true;
+      // Stored preview links expire after ~20 minutes, so always scan a freshly signed one.
+      const fresh = await catalog.freshPreview(t.id, t.title, t.artist);
+      const scan = await previewAnalysis(fresh ? { ...t, previewUrl: fresh.url } : t); t = { ...t, ...scan }; checks.sound = true;
     } catch (error) { failures.push(error); } })(),
   ]);
   const fatal = failures.find((e) => e instanceof GatewayError || e instanceof ProcessingPaused);
