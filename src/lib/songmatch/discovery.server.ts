@@ -201,17 +201,17 @@ export async function processDiscoveryTick() {
       if (r && hasBlockedCheck(r.blocked) && r.version === FEATURE_VERSION && Date.now() - Date.parse(r.updated_at) <= 86400000) return false;
       return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !currentChecksComplete(parsed<Track>(r.payload), parsed<AnalysisChecks>(r.checks));
     });
-    // Pairs keep at most a few external connections open per phase; six songs per tick.
-    const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 6);
+    // Pairs keep at most a few external connections open per phase; ten songs per tick, four at a time.
+    const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 10);
     const enrichedWork: Track[] = [];
-    for (let i = 0; i < work.length; i += 2) enrichedWork.push(...await Promise.all(work.slice(i, i + 2).map((t) => catalog.enrich(t))));
+    for (let i = 0; i < work.length; i += 4) enrichedWork.push(...await Promise.all(work.slice(i, i + 4).map((t) => catalog.enrich(t))));
     const stylesNeeded = enrichedWork.flatMap((t) => {
       const row = byId.get(t.id);
       return t.isrc && (!row || !parsed<AnalysisChecks>(row.checks).style) ? [t.isrc] : [];
     });
     const batchStyles = stylesNeeded.length ? await styleTagsBatch(stylesNeeded) : {};
-    for (let i = 0; i < enrichedWork.length; i += 2) {
-      await Promise.all(enrichedWork.slice(i, i + 2).map(async (t) => {
+    for (let i = 0; i < enrichedWork.length; i += 4) {
+      await Promise.all(enrichedWork.slice(i, i + 4).map(async (t) => {
         const result = await analyseTrack(t, batchStyles);
         if (result.row) byId.set(t.id, result.row);
       }));
