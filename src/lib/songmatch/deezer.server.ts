@@ -101,7 +101,8 @@ export async function enrich(t: Track): Promise<Track> {
     cached(`/track/${t.id}`),
     t.albumId ? cached(`/album/${t.albumId}`) : Promise.resolve(null),
   ]);
-  if (!full || (t.albumId && !album)) throw new Error("Song details temporarily unavailable");
+  // Unlisted albums are permanent catalog gaps, not outages: continue without album genres.
+  if (!full) throw new Error("Song details temporarily unavailable");
   const base = full ? { ...toTrack(full), relatedRank: t.relatedRank, playlist: t.playlist } : t;
   const genres: string[] = (album?.["genres"]?.data ?? []).map((g: J) => String(g["name"]));
   const year = base.year ?? (album?.["release_date"] ? Number(String(album["release_date"]).slice(0, 4)) || undefined : undefined);

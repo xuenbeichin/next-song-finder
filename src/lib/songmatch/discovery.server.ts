@@ -56,6 +56,18 @@ export async function enqueueDiscovery(id: string, genres: string[], secret: str
   const existing = await db.from("song_discovery").select("status,refresh_after,updated_at").eq("discovery_key", key).maybeSingle();
   assertOk(existing.error);
   const row = existing.data;
+  if (row?.status === "paused") {
+    // A new visit retries a search stalled by song-level failures; system-wide pauses still need owner recovery.
+    const control = await db.from("song_processing_control").select("paused_reason").eq("singleton", true).single();
+    assertOk(control.error);
+    if (!control.data?.paused_reason) {
+      const resumed = await db.from("song_discovery").update({ status: "queued", attempts: 0, remaining_ticks: 64,
+        retry_at: now(), updated_at: now() }).eq("discovery_key", key).eq("status", "paused");
+      assertOk(resumed.error);
+    }
+    await db.rpc("songmatch_wake");
+    return;
+  }
   if (row && (row.status !== "ready" || !due(row.refresh_after))) {
     // A fresh user request can wake a recoverable expired lease, but never unpause provider denials.
     await db.rpc("songmatch_wake");
@@ -187,8 +199,8 @@ export async function processDiscoveryTick() {
       if (r && hasBlockedCheck(r.blocked) && r.version === FEATURE_VERSION && Date.now() - Date.parse(r.updated_at) <= 86400000) return false;
       return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !checksComplete(parsed<AnalysisChecks>(r.checks));
     });
-    // Three parallel tracks reserve at most six external connections per phase.
-    const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 4);
+    // Pairs keep at most a few external connections open per phase; six songs per tick.
+    const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 6);
     const enrichedWork: Track[] = [];
     for (let i = 0; i < work.length; i += 2) enrichedWork.push(...await Promise.all(work.slice(i, i + 2).map((t) => catalog.enrich(t))));
     const stylesNeeded = enrichedWork.flatMap((t) => {
