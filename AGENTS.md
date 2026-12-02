@@ -29,4 +29,4 @@
 - Missing data is left out of a match, never scored as 0; weightedScore scales the result by evidence (broad-only genre and tempo-only composition count as thin) so thinly compared songs, or songs missing a whole category, can't outrank fully compared ones. The UI never shows wording that reveals unprocessed or unknown analysis.
 - Candidate search treats artist profiles whose names differ only by an added other-script translation (e.g. "LBI" / "LBI利比") as the same performer (isAliasName in deezer.server.ts).
 - Style tags use MusicBrainz search with ~20 ISRCs/artist ids per request (styleTagsBatch) to respect its 1 req/s limit; previews are downloaded once and shared by the chord and sound scans (preview-audio.ts); LRCLIB lookups honour Retry-After and the AI lyric reading runs outside the LRCLIB queue.
-- Build-time unwasm runs only in the ssr environment; nitro bundles wasm itself (both corrupt it).
+- Production build keeps `.wasm?module` external in the ssr pass; nitro bundles it as a precompiled module (unwasm there broke it).
