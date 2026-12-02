@@ -616,7 +616,26 @@ function activeChips(f: Filters, refArtist: string, set: (fn: (f: Filters) => Fi
   return out;
 }
 
+const LOADING_PHRASES: [number, string[]][] = [
+  [15, ["Gathering songs to compare…", "Listening for kindred tracks…"]],
+  [45, ["Scanning chorus hooks…", "Feeling out the tempo…", "Comparing chords and keys…"]],
+  [75, ["Reading the lyrics' mood…", "Tracing instruments and textures…", "Matching style and genre…"]],
+  [101, ["Weighing every match…", "Lining up your closest matches…"]],
+];
+
 function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
+  const [tick, setTick] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => setTick((t) => t + 1), 2800);
+    return () => clearInterval(id);
+  }, [playing]);
+  const group = (LOADING_PHRASES.find(([max]) => pct < max) ?? LOADING_PHRASES[LOADING_PHRASES.length - 1]!)[1];
+  const phrase = group[tick % group.length]!;
   return (
     <div className="fade-up space-y-3" aria-busy="true">
       <div
@@ -628,8 +647,8 @@ function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
         aria-valuenow={pct}
         aria-valuetext={`${stage}, ${pct}%`}
       >
-        <div className="mb-2.5 flex items-center justify-between gap-3 text-sm">
-          <span className="font-medium">{stage}…</span>
+        <div className="mb-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-sm">
+          <span key={phrase} className="fade-up min-w-0 truncate font-medium">{phrase}</span>
           <span className="font-display font-bold tabular-nums text-primary">{pct}%</span>
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -638,6 +657,13 @@ function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
             style={{ width: `${pct}%` }}
           />
         </div>
+        <button
+          type="button"
+          onClick={() => setPlaying((p) => !p)}
+          className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
+        >
+          {playing ? "Pause messages" : "Play messages"}
+        </button>
       </div>
       <ul className="space-y-3 opacity-50" aria-hidden>
         {Array.from({ length: 3 }).map((_, i) => (
