@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checksComplete, currentChecksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, hasBlockedCheck,
-  processingFailure, reusableChecks, type DiscoveryResponse } from "./discovery";
+  processingFailure, reusableChecks, withLibraryPicks, candidateMaxAgeMs, type DiscoveryResponse } from "./discovery";
 import { applyFilters, recommend } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
@@ -97,5 +97,27 @@ describe("shared discovery", () => {
     const ref = track("9"), song = { ...track("1"), genres: ["Rock"] };
     expect(recommend(ref, [song], { theme: 100, genre: 0, composition: 0 })[0]?.overall)
       .not.toBe(recommend(ref, [song], { theme: 0, genre: 100, composition: 0 })[0]?.overall);
+  });
+  it("adds only fully checked, new, closest stored songs to the live candidates, at most two per artist", () => {
+    const reference = track("ref"), live = { ...track("live"), title: "Live" };
+    const stored = (id: string, artistId: string, bright: number): Track => {
+      const base = track(id);
+      return { ...base, title: id, artistId, relatedRank: 3, playlist: "Old search",
+        timbre: { status: "unclear", profile: { ...base.timbre!.profile!, bright } } };
+    };
+    const neighbours = [
+      { track: stored("far", "2", 1), checks: done }, { track: stored("close", "3", 0.2), checks: done },
+      { track: stored("unfinished", "4", 0.2), checks: { details: true, style: true, sound: true } },
+      { track: { ...live }, checks: done }, { track: reference, checks: done },
+      { track: stored("a1", "5", 0.2), checks: done }, { track: stored("a2", "5", 0.2), checks: done }, { track: stored("a3", "5", 0.2), checks: done },
+    ];
+    const out = withLibraryPicks(reference, [live], neighbours);
+    expect(out[0]).toBe(live);
+    expect(out.map((t) => t.id)).toEqual(["live", "a1", "a2", "close", "far"]);
+    expect(out[1]).toMatchObject({ fromLibrary: true });
+    expect(out[1]).not.toHaveProperty("playlist");
+    expect(out[1]?.relatedRank).toBeUndefined();
+    expect(withLibraryPicks(reference, [live], neighbours, 1).map((t) => t.id)).toEqual(["live", "a1"]);
+    expect(candidateMaxAgeMs(out[1]!)).toBeGreaterThan(candidateMaxAgeMs(live));
   });
 });

@@ -6,7 +6,7 @@ import * as catalog from "./deezer.server";
 import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
 import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
-import { checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
+import { candidateMaxAgeMs, withLibraryPicks, checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
   normalizedGenres, processingFailure, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
   type DiscoveryResponse } from "./discovery";
 import type { Track } from "./types";
@@ -157,6 +157,14 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
   return { track: { ...t, relatedRank: seed.relatedRank, playlist: seed.playlist }, checks, blocked: isBlocked, row: write.data };
 }
 
+/** Nearest already-analysed songs by stored sound and theme fingerprints; a failed lookup only means no extra picks. */
+async function libraryNeighbours(id: string) {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const near = await db.rpc("songmatch_neighbors", { ref: id, ver: FEATURE_VERSION, k: 40 });
+  if (near.error) { console.error("Library lookup failed", near.error.message); return []; }
+  return (near.data ?? []).map((r) => ({ track: parsed<Track>(r.payload), checks: parsed<AnalysisChecks>(r.checks) }));
+}
+
 /** At most six songs, one durable global lease, one gated next hop with a cooldown. */
 export async function processDiscoveryTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
@@ -187,7 +195,8 @@ export async function processDiscoveryTick() {
         retry_at: reference.row?.retry_at ?? new Date(Date.now() + 4000).toISOString(), progress: 5 }).eq("discovery_key", key);
       assertOk(retry.error); return;
     }
-    const candidates = job.candidates ? parsed<Track[]>(job.candidates) : await catalog.candidateList(reference.track, parsed<string[]>(job.genres));
+    const candidates = job.candidates ? parsed<Track[]>(job.candidates)
+      : withLibraryPicks(reference.track, await catalog.candidateList(reference.track, parsed<string[]>(job.genres)), await libraryNeighbours(reference.track.id));
     if (!job.candidates) {
       if (!candidates.length) throw new Error("Candidate catalog unavailable");
       const save = await db.from("song_discovery").update({ reference: json(reference.track), candidates: json(candidates), progress: 10 }).eq("discovery_key", key);
@@ -199,7 +208,7 @@ export async function processDiscoveryTick() {
     const pending = candidates.filter((t) => {
       const r = byId.get(t.id);
       if (r && hasBlockedCheck(r.blocked) && r.version === FEATURE_VERSION && Date.now() - Date.parse(r.updated_at) <= 86400000) return false;
-      return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > 86400000 || !currentChecksComplete(parsed<Track>(r.payload), parsed<AnalysisChecks>(r.checks));
+      return !r || r.version !== FEATURE_VERSION || Date.now() - Date.parse(r.updated_at) > candidateMaxAgeMs(t) || !currentChecksComplete(parsed<Track>(r.payload), parsed<AnalysisChecks>(r.checks));
     });
     // Pairs keep at most a few external connections open per phase; ten songs per tick, four at a time.
     const work = pending.filter((t) => !byId.get(t.id) || due(byId.get(t.id)?.retry_at ?? now())).slice(0, 10);

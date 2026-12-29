@@ -82,6 +82,8 @@ export interface Track {
   relatedRank?: number | undefined;
   /** Public playlist this candidate was found in (theme/genre search). */
   playlist?: string | undefined;
+  /** Picked from songs already analysed for earlier searches (nearest stored fingerprints); never affects scoring. */
+  fromLibrary?: boolean | undefined;
 }
 
 export interface Recommendation {

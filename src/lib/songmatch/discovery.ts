@@ -1,5 +1,7 @@
 import { displayGenres, genreProfile } from "./genre-profile";
+import { sameLanguage } from "./language";
 import { THEMES } from "./lyric-themes";
+import { recommend } from "./similarity";
 import type { Track } from "./types";
 
 export const FEATURE_VERSION = 1;
@@ -96,4 +98,39 @@ export function featureVectors(t: Track) {
     evidence: { theme: !!theme?.values.some(Boolean), genre: p.families.size > 0 || p.styles.length > 0,
       texture: !!sound, tempo: !!(sound?.bpm || t.bpm), harmony: !!sound?.chroma },
   };
+}
+
+export const LIBRARY_PICKS = 24;
+/** Library picks skip the daily catalog refresh; their stored analysis is reused for this long. */
+export const LIBRARY_MAX_AGE_MS = 30 * 86400000;
+export const candidateMaxAgeMs = (t: Track) => (t.fromLibrary ? LIBRARY_MAX_AGE_MS : 86400000);
+
+/**
+ * Adds already-analysed songs whose stored fingerprints sit nearest the reference to the live candidates.
+ * Selection only: picks are chosen with the normal song-to-song scoring at equal weights and get no boost,
+ * so they are ranked afterwards exactly like every other candidate. Incomplete songs are never picked.
+ */
+export function withLibraryPicks(reference: Track, candidates: Track[],
+  neighbours: { track: Track; checks: AnalysisChecks }[], limit = LIBRARY_PICKS): Track[] {
+  const name = (t: Track) => `${t.title.toLowerCase()}|${t.artist.toLowerCase()}`;
+  const seen = new Set([reference.id, name(reference), ...candidates.flatMap((t) => [t.id, name(t)])]);
+  const pool: Track[] = [];
+  for (const n of neighbours) {
+    if (seen.has(n.track.id) || seen.has(name(n.track)) || !currentChecksComplete(n.track, n.checks)) continue;
+    seen.add(n.track.id); seen.add(name(n.track));
+    pool.push(n.track);
+  }
+  const ranked = sameLanguage(recommend(reference, pool, { theme: 1, genre: 1, composition: 1 }), reference)
+    .sort((a, b) => b.overall - a.overall || a.track.id.localeCompare(b.track.id, "en"));
+  const perArtist = new Map<string, number>();
+  const picks: Track[] = [];
+  for (const r of ranked) {
+    if (picks.length >= limit) break;
+    const count = perArtist.get(r.track.artistId) ?? 0;
+    if (count >= 2) continue;
+    perArtist.set(r.track.artistId, count + 1);
+    const { relatedRank: _rank, playlist: _playlist, ...song } = r.track;
+    picks.push({ ...song, fromLibrary: true, ...(song.artistId === reference.artistId ? { relatedRank: -1 } : {}) });
+  }
+  return [...candidates, ...picks];
 }

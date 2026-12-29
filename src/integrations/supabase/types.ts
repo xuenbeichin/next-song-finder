@@ -171,6 +171,8 @@ export type Database = {
           input_hash: string
           payload: NonNullable<Json>
           retry_at: string
+          sound_vec: string | null
+          theme_vec: string | null
           track_id: string
           updated_at: string
           vectors: NonNullable<Json>
@@ -185,6 +187,8 @@ export type Database = {
           input_hash: string
           payload?: NonNullable<Json>
           retry_at?: string
+          sound_vec?: string | null
+          theme_vec?: string | null
           track_id: string
           updated_at?: string
           vectors?: NonNullable<Json>
@@ -198,6 +202,8 @@ export type Database = {
           input_hash?: string
           payload?: NonNullable<Json>
           retry_at?: string
+          sound_vec?: string | null
+          theme_vec?: string | null
           track_id?: string
           updated_at?: string
           vectors?: NonNullable<Json>
@@ -254,6 +260,14 @@ export type Database = {
     }
     Functions: {
       songmatch_claim: { Args: Record<PropertyKey, never>; Returns: string }
+      songmatch_neighbors: {
+        Args: { k?: number; ref: string; ver: number }
+        Returns: {
+          checks: Json
+          payload: Json
+          track_id: string
+        }[]
+      }
       songmatch_pace: {
         Args: { gap_ms: number; provider: string }
         Returns: number

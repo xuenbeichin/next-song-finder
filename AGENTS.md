@@ -32,3 +32,4 @@
 - Use currentChecksComplete for discovery eligibility and publication so older sound scans cannot enter new-scoring snapshots.
 - Candidate refreshes search plain artist names and the reference title, filter by known performer IDs, and retain full version titles; fielded artist queries fail across scripts and short titles erase remixes. Versions receive no score boost.
 - Account-level AI outages (credits, access) make lyric reading fall back to the word list for 10 minutes instead of pausing all matching, so one outage never stops every search.
+- Already-analysed songs are indexed in Postgres (pgvector HNSW on `song_features.sound_vec`/`theme_vec`, filled by the `songmatch_embed` trigger, so the embedding formula lives only in SQL); `songmatch_neighbors` feeds `withLibraryPicks`, which adds the nearest fully checked stored songs to live candidates for selection only — no score boost, and missing evidence stays NULL, never a zero vector.
