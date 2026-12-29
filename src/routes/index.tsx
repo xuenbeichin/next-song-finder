@@ -689,15 +689,11 @@ const LOADING_PHRASES: [number, string[]][] = [
 
 function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
   const [tick, setTick] = useState(0);
-  const [playing, setPlaying] = useState(false);
   useEffect(() => {
-    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  }, []);
-  useEffect(() => {
-    if (!playing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => setTick((t) => t + 1), 2800);
     return () => clearInterval(id);
-  }, [playing]);
+  }, []);
   const group = (LOADING_PHRASES.find(([max]) => pct < max) ?? LOADING_PHRASES[LOADING_PHRASES.length - 1]!)[1];
   const phrase = group[tick % group.length]!;
   return (
@@ -721,13 +717,6 @@ function LoadingBar({ pct, stage }: { pct: number; stage: string }) {
             style={{ width: `${pct}%` }}
           />
         </div>
-        <button
-          type="button"
-          onClick={() => setPlaying((p) => !p)}
-          className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
-        >
-          {playing ? "Pause messages" : "Play messages"}
-        </button>
       </div>
       <ul className="space-y-3 opacity-50" aria-hidden>
         {Array.from({ length: 3 }).map((_, i) => (

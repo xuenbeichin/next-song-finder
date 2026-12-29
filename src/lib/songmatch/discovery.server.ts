@@ -220,13 +220,14 @@ async function libraryNeighbours(id: string) {
   return (near.data ?? []).map((r) => ({ track: parsed<Track>(r.payload), checks: parsed<AnalysisChecks>(r.checks) }));
 }
 
-/** At most six songs, one durable global lease, one gated next hop with a cooldown. */
+/** At most ten songs, one durable global lease, one gated next hop without redundant idle waits. */
 export async function processDiscoveryTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   const claim = await db.rpc("songmatch_claim");
   assertOk(claim.error);
   const token = claim.data;
   if (!token) return;
+  const started = Date.now();
   let key: string | null = null;
   try {
     const request = await db.from("song_discovery").select("*").in("status", ["queued", "running", "retry"])
@@ -339,8 +340,9 @@ export async function processDiscoveryTick() {
   } finally {
     const released = await db.rpc("songmatch_release", { token });
     assertOk(released.error);
-    // Database wake checks pause state, pending work and a persisted cooldown before emitting another callback.
-    await pause(2100);
+    // songmatch_wake debounces callbacks within 2s of last_wake; only wait the remainder on very fast ticks.
+    const wait = 2100 - (Date.now() - started);
+    if (wait > 0) await pause(wait);
     const wake = await db.rpc("songmatch_wake");
     assertOk(wake.error);
   }
