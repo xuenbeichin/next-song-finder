@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as ApiPublicSongmatchProcessRouteImport } from './routes/api/public/songmatch/process'
 import { Route as ApiPublicSongmatchRecoverRouteImport } from './routes/api/public/songmatch/recover'
+import { Route as ApiPublicSongmatchWarmupRouteImport } from './routes/api/public/songmatch/warmup'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -36,18 +37,26 @@ const ApiPublicSongmatchRecoverRoute =
     path: '/api/public/songmatch/recover',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicSongmatchWarmupRoute =
+  ApiPublicSongmatchWarmupRouteImport.update({
+    id: '/api/public/songmatch/warmup',
+    path: '/api/public/songmatch/warmup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/saved': typeof SavedRoute
   '/api/public/songmatch/process': typeof ApiPublicSongmatchProcessRoute
   '/api/public/songmatch/recover': typeof ApiPublicSongmatchRecoverRoute
+  '/api/public/songmatch/warmup': typeof ApiPublicSongmatchWarmupRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/saved': typeof SavedRoute
   '/api/public/songmatch/process': typeof ApiPublicSongmatchProcessRoute
   '/api/public/songmatch/recover': typeof ApiPublicSongmatchRecoverRoute
+  '/api/public/songmatch/warmup': typeof ApiPublicSongmatchWarmupRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -55,6 +64,7 @@ export interface FileRoutesById {
   '/saved': typeof SavedRoute
   '/api/public/songmatch/process': typeof ApiPublicSongmatchProcessRoute
   '/api/public/songmatch/recover': typeof ApiPublicSongmatchRecoverRoute
+  '/api/public/songmatch/warmup': typeof ApiPublicSongmatchWarmupRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -63,18 +73,21 @@ export interface FileRouteTypes {
     | '/saved'
     | '/api/public/songmatch/process'
     | '/api/public/songmatch/recover'
+    | '/api/public/songmatch/warmup'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/saved'
     | '/api/public/songmatch/process'
     | '/api/public/songmatch/recover'
+    | '/api/public/songmatch/warmup'
   id:
     | '__root__'
     | '/'
     | '/saved'
     | '/api/public/songmatch/process'
     | '/api/public/songmatch/recover'
+    | '/api/public/songmatch/warmup'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -82,6 +95,7 @@ export interface RootRouteChildren {
   SavedRoute: typeof SavedRoute
   ApiPublicSongmatchProcessRoute: typeof ApiPublicSongmatchProcessRoute
   ApiPublicSongmatchRecoverRoute: typeof ApiPublicSongmatchRecoverRoute
+  ApiPublicSongmatchWarmupRoute: typeof ApiPublicSongmatchWarmupRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -114,6 +128,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSongmatchRecoverRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/songmatch/warmup': {
+      id: '/api/public/songmatch/warmup'
+      path: '/api/public/songmatch/warmup'
+      fullPath: '/api/public/songmatch/warmup'
+      preLoaderRoute: typeof ApiPublicSongmatchWarmupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -122,6 +143,7 @@ const rootRouteChildren: RootRouteChildren = {
   SavedRoute: SavedRoute,
   ApiPublicSongmatchProcessRoute: ApiPublicSongmatchProcessRoute,
   ApiPublicSongmatchRecoverRoute: ApiPublicSongmatchRecoverRoute,
+  ApiPublicSongmatchWarmupRoute: ApiPublicSongmatchWarmupRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -137,6 +137,32 @@ export async function chart(): Promise<Track[]> {
   return ((r?.["data"] ?? []) as J[]).map(toTrack);
 }
 
+/**
+ * Today's popular and newly released songs for the daily warm-up, most prominent first:
+ * the overall chart, songs from charting or featured albums released in the last 60 days, then each genre's chart.
+ * Always read live, never from the in-memory cache.
+ */
+export async function warmupSources(): Promise<Track[][]> {
+  const data = (r: J | null | undefined) => ((r?.["data"] ?? []) as J[]);
+  const [top, featured, albums, genres] = await Promise.all([
+    get(`/chart/0/tracks?limit=100`), get(`/editorial/0/releases?limit=30`), get(`/chart/0/albums?limit=50`), get(`/genre`),
+  ]);
+  const albumIds = [...new Set([...data(featured), ...data(albums)].map((a) => String(a["id"])))].slice(0, 40);
+  const full = await pool(albumIds, 4, (id) => get(`/album/${enc(id)}`));
+  const fresh = full.flatMap((a) => {
+    if (!a || !(Date.now() - Date.parse(String(a["release_date"])) < 60 * 86400000)) return [];
+    return data(a["tracks"] as J).slice(0, 4).map((t) => toTrack({ ...t, album: a }));
+  });
+  const genreIds = data(genres).map((g) => Number(g["id"])).filter((id) => id > 0).slice(0, 24);
+  const charts = (await pool(genreIds, 4, (id) => get(`/chart/${id}/tracks?limit=50`))).map((c) => data(c).map(toTrack));
+  // Take every genre's #1, then every #2, so no single genre fills the day.
+  const mixed: Track[] = [];
+  for (let i = 0; i < 50; i++) for (const list of charts) { const t = list[i]; if (t) mixed.push(t); }
+  const lists = [data(top).map(toTrack), fresh, mixed];
+  if (!lists.some((l) => l.length)) throw new Error("Charts temporarily unavailable");
+  return lists;
+}
+
 // Playlist search words per lyric theme, used to find same-theme songs beyond the artist's circle.
 const THEME_QUERY: Record<string, string> = {
   "Love & romance": "love songs", Heartbreak: "heartbreak", Loneliness: "sad songs", "Longing & memory": "nostalgia",

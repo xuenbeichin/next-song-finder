@@ -116,6 +116,24 @@ export function featureVectors(t: Track) {
 
 export const LIBRARY_PICKS = 24;
 /** Library picks skip the daily catalog refresh; their stored analysis is reused for this long. */
+/** Daily warm-up: popular and newly released songs get their own profile analysed before anyone searches them. */
+export const WARMUP_KEY = "warm:daily";
+export const WARMUP_DAILY = 100;
+export const isWarmupKey = (key: string) => key.startsWith("warm:");
+
+/** Up to `limit` songs with no saved profile yet, earlier lists first; saved songs are skipped, never redone. */
+export function warmupPicks(sources: Track[][], known: ReadonlySet<string>, limit = WARMUP_DAILY): Track[] {
+  const seen = new Set<string>();
+  const picks: Track[] = [];
+  for (const list of sources) for (const t of list) {
+    if (picks.length >= limit) return picks;
+    if (seen.has(t.id) || known.has(t.id)) continue;
+    seen.add(t.id);
+    picks.push(t);
+  }
+  return picks;
+}
+
 export const LIBRARY_MAX_AGE_MS = 30 * 86400000;
 export const candidateMaxAgeMs = (t: Track) => (t.fromLibrary ? LIBRARY_MAX_AGE_MS : 86400000);
 

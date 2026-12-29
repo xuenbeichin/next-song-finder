@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checksComplete, currentChecksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, hasBlockedCheck,
-  processingFailure, reusableChecks, withLibraryPicks, candidateMaxAgeMs, rescanWaitMs, type DiscoveryResponse } from "./discovery";
+  processingFailure, reusableChecks, withLibraryPicks, warmupPicks, candidateMaxAgeMs, rescanWaitMs, type DiscoveryResponse } from "./discovery";
 import { applyFilters, recommend } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
@@ -129,5 +129,18 @@ describe("rescan", () => {
     expect(rescanWaitMs(built, at + 10 * 60000)).toBe(0);
     expect(rescanWaitMs(built, at + 3600000)).toBe(0);
     expect(rescanWaitMs(null, at)).toBe(0);
+  });
+});
+
+describe("daily warm-up", () => {
+  const list = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => track(`${prefix}${i}`));
+
+  it("warms at most 100 songs a day", () => {
+    expect(warmupPicks([list("chart", 100), list("new", 80)], new Set())).toHaveLength(100);
+  });
+
+  it("skips songs that already have a saved profile and never repeats a song", () => {
+    const picks = warmupPicks([list("chart", 3), [track("chart1"), track("new0")]], new Set(["chart0"]));
+    expect(picks.map((t) => t.id)).toEqual(["chart1", "chart2", "new0"]);
   });
 });

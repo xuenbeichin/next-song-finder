@@ -7,7 +7,7 @@ import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
 import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
 import { candidateMaxAgeMs, withLibraryPicks, checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
-  normalizedGenres, processingFailure, rescanWaitMs, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
+  normalizedGenres, processingFailure, isWarmupKey, warmupPicks, WARMUP_KEY, rescanWaitMs, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
   type DiscoveryResponse, type RescanResponse } from "./discovery";
 import type { Track } from "./types";
 
@@ -220,6 +220,37 @@ async function libraryNeighbours(id: string) {
   return (near.data ?? []).map((r) => ({ track: parsed<Track>(r.payload), checks: parsed<AnalysisChecks>(r.checks) }));
 }
 
+/** Chart and new-release songs that have no finished profile yet (complete, refused and given-up songs are skipped). */
+export async function warmupList(): Promise<Track[]> {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const sources = await catalog.warmupSources();
+  const ids = [...new Set(sources.flat().map((t) => t.id))];
+  const known = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const rows = await db.from("song_features").select("track_id").in("track_id", ids.slice(i, i + 100))
+      .eq("version", FEATURE_VERSION).or("attempts.eq.0,attempts.gte.3");
+    assertOk(rows.error);
+    for (const r of rows.data ?? []) known.add(r.track_id);
+  }
+  return warmupPicks(sources, known);
+}
+
+/** Queues the daily warm-up on the shared processing queue; a run still in progress is left alone. */
+export async function queueWarmup() {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const existing = await db.from("song_discovery").select("status,updated_at").eq("discovery_key", WARMUP_KEY).maybeSingle();
+  assertOk(existing.error);
+  const row = existing.data;
+  if (row && ["queued", "running", "retry"].includes(row.status) && Date.now() - Date.parse(row.updated_at) < 20 * 3600000) {
+    await db.rpc("songmatch_wake");
+    return { queued: false as const };
+  }
+  const queued = await db.from("song_discovery").upsert({ discovery_key: WARMUP_KEY, reference_id: "warm", genres: [], status: "queued",
+    reference: null, candidates: null, progress: 0, remaining_ticks: 64, retry_at: now(), attempts: 0, updated_at: now() }, { onConflict: "discovery_key" });
+  assertOk(queued.error);
+  return { queued: true as const };
+}
+
 /** At most ten songs, one durable global lease, one gated next hop without redundant idle waits. */
 export async function processDiscoveryTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
@@ -230,32 +261,39 @@ export async function processDiscoveryTick() {
   const started = Date.now();
   let key: string | null = null;
   try {
-    const request = await db.from("song_discovery").select("*").in("status", ["queued", "running", "retry"])
-      .gt("remaining_ticks", 0).lte("retry_at", now()).order("updated_at").limit(1).maybeSingle();
+    // Visitors' searches always go first; the daily warm-up only uses otherwise idle steps.
+    const next = (warmup: boolean) => {
+      const open = db.from("song_discovery").select("*").in("status", ["queued", "running", "retry"]).gt("remaining_ticks", 0).lte("retry_at", now());
+      return (warmup ? open.like("discovery_key", "warm:%") : open.not("discovery_key", "like", "warm:%")).order("updated_at").limit(1).maybeSingle();
+    };
+    let request = await next(false);
     assertOk(request.error);
+    if (!request.data) { request = await next(true); assertOk(request.error); }
     const job = request.data;
     if (!job) return;
     key = job.discovery_key;
     const begin = await db.from("song_discovery").update({ status: "running", remaining_ticks: job.remaining_ticks - 1, updated_at: now() }).eq("discovery_key", key);
     assertOk(begin.error);
-    const referenceSeed = job.reference ? parsed<Track>(job.reference) : await catalog.track(job.reference_id);
-    if (!referenceSeed) throw new Error("Reference song unavailable");
-    const reference = await analyseTrack(referenceSeed);
-    if (reference.blocked) {
+    // A warm-up has no reference song and publishes nothing: it only fills in each listed song's own profile.
+    const warm = isWarmupKey(key);
+    const referenceSeed = warm ? null : job.reference ? parsed<Track>(job.reference) : await catalog.track(job.reference_id);
+    if (!warm && !referenceSeed) throw new Error("Reference song unavailable");
+    const reference = referenceSeed ? await analyseTrack(referenceSeed) : null;
+    if (reference?.blocked) {
       // The reference cannot be fully checked; end this search safely without affecting others.
       const ended = await db.from("song_discovery").update({ status: "blocked", reference: json(reference.track), updated_at: now() }).eq("discovery_key", key);
       assertOk(ended.error); return;
     }
-    if (!currentChecksComplete(reference.track, reference.checks)) {
+    if (reference && !currentChecksComplete(reference.track, reference.checks)) {
       const retry = await db.from("song_discovery").update({ status: "retry", reference: json(reference.track),
         retry_at: reference.row?.retry_at ?? new Date(Date.now() + 4000).toISOString(), progress: 5 }).eq("discovery_key", key);
       assertOk(retry.error); return;
     }
-    const candidates = job.candidates ? parsed<Track[]>(job.candidates)
+    const candidates = job.candidates ? parsed<Track[]>(job.candidates) : !reference ? await warmupList()
       : withLibraryPicks(reference.track, await catalog.candidateList(reference.track, parsed<string[]>(job.genres)), await libraryNeighbours(reference.track.id));
     if (!job.candidates) {
-      if (!candidates.length) throw new Error("Candidate catalog unavailable");
-      const save = await db.from("song_discovery").update({ reference: json(reference.track), candidates: json(candidates), progress: 10 }).eq("discovery_key", key);
+      if (!candidates.length && reference) throw new Error("Candidate catalog unavailable");
+      const save = await db.from("song_discovery").update({ ...(reference ? { reference: json(reference.track) } : {}), candidates: json(candidates), progress: 10 }).eq("discovery_key", key);
       assertOk(save.error);
     }
     const loaded = await db.from("song_features").select("*").in("track_id", candidates.map((t) => t.id));
@@ -290,7 +328,7 @@ export async function processDiscoveryTick() {
       const row = byId.get(t.id);
       return row && row.version === FEATURE_VERSION && (currentChecksComplete(parsed<Track>(row.payload), parsed<AnalysisChecks>(row.checks)) || hasBlockedCheck(row.blocked) || row.attempts >= 3);
     });
-    if (settled) {
+    if (settled && reference) {
       const tracks = completed.flatMap((seed) => {
         const row = byId.get(seed.id);
         return row ? [{ ...parsed<Track>(row.payload), relatedRank: seed.relatedRank, playlist: seed.playlist }] : [];
@@ -299,6 +337,9 @@ export async function processDiscoveryTick() {
         contents: json({ reference: reference.track, candidates: tracks }) });
       assertOk(publish.error);
       // Retryable exclusions stay in feature storage; a later refresh can create a new immutable revision.
+    } else if (settled) {
+      const done = await db.from("song_discovery").update({ status: "ready", progress: 100, updated_at: now() }).eq("discovery_key", key);
+      assertOk(done.error);
     } else {
       const pct = Math.min(99, Math.round(10 + 89 * completed.length / candidates.length));
       const nextTimes = pending.map((t) => byId.get(t.id)?.retry_at).filter((t): t is string => !!t);
