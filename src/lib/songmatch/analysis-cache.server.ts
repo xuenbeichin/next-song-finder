@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import type { ChordInfo } from "./chords";
 import type { TimbreInfo } from "./timbre";
@@ -19,27 +18,14 @@ export interface CachedAnalysis {
   timbre?: TimbreInfo;
 }
 
-function reader() {
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"] ?? "";
-  return createClient<Database>(process.env["SUPABASE_URL"] ?? "", key, {
-    auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-}
-
 /** Cached analysis for up to a few hundred songs. Never throws: a cache outage just means recomputing. */
 export async function readAnalysis(ids: string[]): Promise<Record<string, CachedAnalysis>> {
   const out: Record<string, CachedAnalysis> = {};
   if (!ids.length || !process.env["SUPABASE_URL"]) return out;
   try {
-    const { data, error } = await reader()
+    // The table has no public access rule: only this server code reads it.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin
       .from("song_analysis")
       .select("track_id, lyrics, style, style_checked, chords, timbre")
       .eq("version", VERSION)
