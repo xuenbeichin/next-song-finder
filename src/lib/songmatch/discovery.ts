@@ -20,6 +20,20 @@ export interface DiscoveryResponse {
   snapshot: DiscoverySnapshot | null;
 }
 
+/** A visitor-requested rescan redoes every check for one song's matches, so it is limited to once per ten minutes per song. */
+export const RESCAN_COOLDOWN_MS = 10 * 60000;
+export const rescanWaitMs = (lastBuiltAt: string | null | undefined, nowMs: number) =>
+  lastBuiltAt ? Math.max(0, Date.parse(lastBuiltAt) + RESCAN_COOLDOWN_MS - nowMs) : 0;
+export interface RescanResponse {
+  started: boolean;
+  /** Why nothing started: rebuilt too recently, already under way, queue full, or matching is paused. */
+  reason?: "recent" | "running" | "busy" | "unavailable";
+  waitMinutes?: number;
+  /** The results being replaced; reads that pass it wait for the rebuilt ones. */
+  after: string | null;
+  discovery: DiscoveryResponse;
+}
+
 export const normalizedGenres = (genres: string[]) => [...new Set(genres.map((g) => g.trim()).filter(Boolean))].sort();
 export const discoveryKey = (id: string, genres: string[]) => `${SCORING_VERSION}:${id}:${JSON.stringify(normalizedGenres(genres))}`;
 export const checksComplete = (checks: AnalysisChecks) => ANALYSIS_CHECKS.every((c) => checks[c] === true);

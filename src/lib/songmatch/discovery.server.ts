@@ -7,8 +7,8 @@ import { lyricInfo, styleTagsBatch } from "./open-data.server";
 import { previewAnalysis } from "./preview-analysis.server";
 import { ProcessingPaused, SongBlocked } from "./provider-pacing.server";
 import { candidateMaxAgeMs, withLibraryPicks, checksComplete, discoveryKey, featureInput, featureVectors, FEATURE_VERSION, hasBlockedCheck,
-  normalizedGenres, processingFailure, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
-  type DiscoveryResponse } from "./discovery";
+  normalizedGenres, processingFailure, rescanWaitMs, reusableChecks, currentChecksComplete, SCORING_VERSION, type AnalysisChecks, type BlockedChecks,
+  type DiscoveryResponse, type RescanResponse } from "./discovery";
 import type { Track } from "./types";
 
 type FeatureRow = Database["public"]["Tables"]["song_features"]["Row"];
@@ -17,7 +17,7 @@ const now = () => new Date().toISOString();
 const due = (value: string) => Date.parse(value) <= Date.now();
 const parsed = <T>(value: unknown) => value as T;
 
-export async function discoveryStatus(id: string, genres: string[], revision?: string): Promise<DiscoveryResponse> {
+export async function discoveryStatus(id: string, genres: string[], revision?: string, after?: string): Promise<DiscoveryResponse> {
   // Visitors read through this server boundary only; the tables are not directly exposed.
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   const key = discoveryKey(id, genres);
@@ -30,7 +30,9 @@ export async function discoveryStatus(id: string, genres: string[], revision?: s
   ]);
   assertOk(error); assertOk(progress.error); assertOk(control.error);
   if (!control.data) throw new Error("Processing settings unavailable");
-  const row = rows?.[0];
+  // While a requested rescan is under way, the visitor who asked waits for the rebuilt results instead of the ones being replaced.
+  const replaced = !revision && !!after && rows?.[0]?.revision === after && !!progress.data && progress.data.status !== "ready";
+  const row = replaced ? undefined : rows?.[0];
   if (row) {
     const contents = parsed<{ reference: Track; candidates: Track[] }>(row.payload);
     return { status: "ready", pct: 100, snapshot: { revision: row.revision, scoringVersion: row.scoring_version, ...contents } };
@@ -47,6 +49,48 @@ export async function discoveryStatus(id: string, genres: string[], revision?: s
     if (wake.error) console.error("Discovery wake failed", wake.error.message);
   }
   return { status: "processing", pct, snapshot: null };
+}
+
+/**
+ * Visitor-requested rescan of one song's matches: its candidates are gathered again and every stored check for
+ * those songs is redone. Published snapshots stay immutable; a new revision replaces the latest one when finished.
+ * Declined lyric checks stay blocked (never replayed), and the cooldown plus queue cap bound the cost.
+ */
+export async function rescanDiscovery(id: string): Promise<RescanResponse> {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const key = discoveryKey(id, []);
+  const [job, latest, control, active] = await Promise.all([
+    db.from("song_discovery").select("status,candidates,updated_at").eq("discovery_key", key).maybeSingle(),
+    db.from("song_discovery_snapshots").select("revision,created_at").eq("discovery_key", key).order("created_at", { ascending: false }).limit(1),
+    db.from("song_processing_control").select("paused_reason").eq("singleton", true).single(),
+    db.from("song_discovery").select("discovery_key", { count: "exact", head: true }).in("status", ["queued", "running", "retry"]),
+  ]);
+  assertOk(job.error); assertOk(latest.error); assertOk(control.error); assertOk(active.error);
+  const refuse = async (reason: NonNullable<RescanResponse["reason"]>, waitMinutes?: number): Promise<RescanResponse> =>
+    ({ started: false, reason, ...(waitMinutes ? { waitMinutes } : {}), after: null, discovery: await discoveryStatus(id, []) });
+  if (control.data?.paused_reason) return refuse("unavailable");
+  const last = latest.data?.[0];
+  if (!job.data || !last) return refuse("running");
+  // A refresh that is actively working is left alone; one that has sat idle can be restarted by a rescan.
+  if (job.data.status !== "ready" && rescanWaitMs(job.data.updated_at, Date.now())) return refuse("running");
+  const wait = rescanWaitMs(last.created_at, Date.now());
+  if (wait) return refuse("recent", Math.ceil(wait / 60000));
+  if ((active.count ?? 0) >= 8) return refuse("busy");
+  const ids = [...new Set([id, ...parsed<Track[]>(job.data.candidates ?? []).map((t) => t.id)])];
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    // Version 0 marks stored checks as outdated so they are redone rather than reused; refusals are left alone.
+    const [stale, details] = await Promise.all([
+      db.from("song_features").update({ version: 0, checks: json({}) }).in("track_id", part).eq("blocked", "{}"),
+      db.from("song_catalog").update({ details_at: new Date(0).toISOString() }).in("track_id", part),
+    ]);
+    assertOk(stale.error); assertOk(details.error);
+  }
+  const claimed = await db.from("song_discovery").update({ status: "queued", reference: null, candidates: null,
+    progress: 0, remaining_ticks: 64, retry_at: now(), attempts: 0, updated_at: now() }).eq("discovery_key", key).eq("updated_at", job.data.updated_at).select("discovery_key");
+  assertOk(claimed.error);
+  if (!claimed.data?.length) return refuse("running");
+  return { started: true, after: last.revision, discovery: await discoveryStatus(id, [], undefined, last.revision) };
 }
 
 /** Inputs are IDs, never caller-authored tracks, features, URLs or processing settings. */
@@ -118,6 +162,12 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
   // A refusal for unchanged inputs is kept, never replayed automatically.
   const blocked: BlockedChecks = isSame && old ? { ...parsed<BlockedChecks>(old.blocked) } : {};
   const before = old ? parsed<Track>(old.payload) : null;
+  // Version 0 marks a requested rescan: every check is tried again, and the last verified reading is kept only
+  // when a re-check cannot finish, so a source outage never drops a song that was already fully checked.
+  const rescan = !!old && !!before && old.version === 0;
+  const prior: AnalysisChecks = rescan && before
+    ? reusableChecks(before, t, { lyrics: before.lyrics !== undefined, style: before.style !== undefined, sound: !!before.timbre })
+    : {};
   const checks: AnalysisChecks = old && before && old.version === FEATURE_VERSION
     ? reusableChecks(before, t, parsed<AnalysisChecks>(old.checks)) : { details: true };
   if (before) t = { ...t, ...(checks.lyrics ? { lyrics: before.lyrics } : {}),
@@ -144,6 +194,11 @@ async function analyseTrack(seed: Track, batchStyles?: Awaited<ReturnType<typeof
       const scan = await previewAnalysis(fresh ? { ...t, previewUrl: fresh.url } : t); t = { ...t, ...scan }; checks.sound = true;
     } catch (error) { failures.push(error); } })(),
   ]);
+  if (rescan && before) {
+    if (!checks.lyrics && !blocked.lyrics && prior.lyrics) { t = { ...t, lyrics: before.lyrics }; checks.lyrics = true; }
+    if (!checks.style && prior.style) { t = { ...t, style: before.style }; checks.style = true; }
+    if (!checks.sound && prior.sound) { t = { ...t, chords: before.chords, timbre: before.timbre }; checks.sound = true; }
+  }
   const fatal = failures.find((e) => e instanceof GatewayError || e instanceof ProcessingPaused);
   const isBlocked = hasBlockedCheck(blocked);
   const attempts = checksComplete(checks) || isBlocked ? 0 : (isSame ? old?.attempts ?? 0 : 0) + 1;
@@ -216,7 +271,8 @@ export async function processDiscoveryTick() {
     for (let i = 0; i < work.length; i += 4) enrichedWork.push(...await Promise.all(work.slice(i, i + 4).map((t) => catalog.enrich(t))));
     const stylesNeeded = enrichedWork.flatMap((t) => {
       const row = byId.get(t.id);
-      return t.isrc && (!row || !parsed<AnalysisChecks>(row.checks).style) ? [t.isrc] : [];
+      // Outdated rows (other version, e.g. marked for a rescan) redo their style lookup too.
+      return t.isrc && (!row || row.version !== FEATURE_VERSION || !parsed<AnalysisChecks>(row.checks).style) ? [t.isrc] : [];
     });
     const batchStyles = stylesNeeded.length ? await styleTagsBatch(stylesNeeded) : {};
     for (let i = 0; i < enrichedWork.length; i += 4) {

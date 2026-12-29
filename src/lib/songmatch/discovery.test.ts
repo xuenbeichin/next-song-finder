@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checksComplete, currentChecksComplete, discoveryKey, expandedDiscovery, expansionGenres, featureInput, featureVectors, hasBlockedCheck,
-  processingFailure, reusableChecks, withLibraryPicks, candidateMaxAgeMs, type DiscoveryResponse } from "./discovery";
+  processingFailure, reusableChecks, withLibraryPicks, candidateMaxAgeMs, rescanWaitMs, type DiscoveryResponse } from "./discovery";
 import { applyFilters, recommend } from "./similarity";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS } from "./store";
 import type { Track } from "./types";
@@ -119,5 +119,15 @@ describe("shared discovery", () => {
     expect(out[1]?.relatedRank).toBeUndefined();
     expect(withLibraryPicks(reference, [live], neighbours, 1).map((t) => t.id)).toEqual(["live", "a1"]);
     expect(candidateMaxAgeMs(out[1]!)).toBeGreaterThan(candidateMaxAgeMs(live));
+  });
+});
+
+describe("rescan", () => {
+  const built = "2026-12-29T18:00:00.000Z", at = Date.parse(built);
+  it("allows one rescan per song every ten minutes", () => {
+    expect(rescanWaitMs(built, at + 9 * 60000)).toBe(60000);
+    expect(rescanWaitMs(built, at + 10 * 60000)).toBe(0);
+    expect(rescanWaitMs(built, at + 3600000)).toBe(0);
+    expect(rescanWaitMs(null, at)).toBe(0);
   });
 });

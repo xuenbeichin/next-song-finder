@@ -1,6 +1,18 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, SearchX, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, RefreshCw, SearchX, SlidersHorizontal, X } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtPreviewButton } from "@/components/songmatch/ArtPreviewButton";
@@ -11,7 +23,7 @@ import { Instruments, ResultCard, SaveButton } from "@/components/songmatch/Resu
 import { SearchBox } from "@/components/songmatch/SearchBox";
 import { BRAND } from "@/lib/songmatch/brand";
 import { dataSource } from "@/lib/songmatch/data-source";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { discoveryQuery } from "@/lib/songmatch/discovery-query";
 import { SCORING_VERSION, expandedDiscovery, expansionGenres } from "@/lib/songmatch/discovery";
 import { applyFilters, popularityTier, recommend } from "@/lib/songmatch/similarity";
@@ -36,12 +48,13 @@ import {
 } from "@/lib/songmatch/types";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (s: Record<string, unknown>): { ref?: string; revision?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { ref?: string; revision?: string; after?: string } => ({
     ...(typeof s["ref"] === "string" || typeof s["ref"] === "number" ? { ref: String(s["ref"]) } : {}),
     ...(typeof s["revision"] === "string" && /^[0-9a-f-]{36}$/i.test(s["revision"]) ? { revision: s["revision"] } : {}),
+    ...(typeof s["after"] === "string" && /^[0-9a-f-]{36}$/i.test(s["after"]) ? { after: s["after"] } : {}),
   }),
-  loaderDeps: ({ search }) => ({ ref: search.ref, revision: search.revision }),
-  loader: ({ context, deps }) => context.queryClient.ensureQueryData(discoveryQuery(deps.ref, [], deps.revision)),
+  loaderDeps: ({ search }) => ({ ref: search.ref, revision: search.revision, after: search.after }),
+  loader: ({ context, deps }) => context.queryClient.ensureQueryData(discoveryQuery(deps.ref, [], deps.revision, deps.after)),
   head: () => ({
     meta: [
       { title: `${BRAND.name} — Find songs like the ones you love` },
@@ -69,7 +82,7 @@ const SORTS: { v: SortKey; label: string }[] = [
 ];
 
 function Discover() {
-  const { ref, revision } = Route.useSearch();
+  const { ref, revision, after } = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
   const [reference, setReference] = useState<Track | null>(null);
   const [refError, setRefError] = useState(false);
@@ -88,7 +101,7 @@ function Discover() {
   const client = useQueryClient();
   // Only the loader's query may suspend: genre filters come from this device's saved settings after hydration,
   // and suspending on that different key mid-hydration blanks the page.
-  const base = useSuspenseQuery(discoveryQuery(ref, [], revision));
+  const base = useSuspenseQuery(discoveryQuery(ref, [], revision, after));
   const extraGenres = expansionGenres(filters.genres, base.data.snapshot?.reference ?? reference);
   const extraKey = extraGenres.join("|");
   const query = discoveryQuery(ref, extraGenres);
@@ -119,10 +132,10 @@ function Discover() {
     let live = true;
     setError(false);
     dataSource.startDiscovery(ref, []).then((response) => {
-      if (live && !base.data.snapshot) client.setQueryData(discoveryQuery(ref, []).queryKey, response);
+      if (live && !after && !base.data.snapshot) client.setQueryData(discoveryQuery(ref, []).queryKey, response);
     }, () => live && setError(true));
     return () => { live = false; };
-  }, [ref, revision, attempt]);
+  }, [ref, revision, after, attempt]);
 
   useEffect(() => {
     if (!ref || !extraKey) return;
@@ -142,6 +155,28 @@ function Discover() {
   useEffect(() => {
     if (reference) addHistory(reference);
   }, [reference?.id]);
+
+  // Rescan: every match for this song is checked again from scratch, then the rebuilt list replaces this one.
+  const rescan = useMutation({
+    mutationFn: (id: string) => dataSource.rescan(id),
+    onSuccess: (r, id) => {
+      if (r.started && r.after) {
+        client.setQueryData(discoveryQuery(id, [], undefined, r.after).queryKey, r.discovery);
+        void navigate({ search: { ref: id, after: r.after } });
+        return;
+      }
+      toast(
+        r.reason === "recent"
+          ? `These matches were rebuilt moments ago. Try again in ${r.waitMinutes ?? 10} min.`
+          : r.reason === "running"
+            ? "This song is already being rescanned."
+            : r.reason === "busy"
+              ? "Lots of songs are being checked right now. Try again in a few minutes."
+              : "Rescanning isn't available right now.",
+      );
+    },
+    onError: () => toast.error("Couldn't start the rescan. Please try again."),
+  });
 
   const [onlineGenres, setOnlineGenres] = useState<string[]>([]);
   useEffect(() => {
@@ -392,6 +427,35 @@ function Discover() {
                       </option>
                     ))}
                   </select>
+                  {ready && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={rescan.isPending}
+                          aria-label="Rescan matches for this song"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:border-primary hover:text-primary disabled:opacity-60"
+                        >
+                          <RefreshCw className={`h-4 w-4 ${rescan.isPending ? "animate-spin" : ""}`} /> Rescan
+                        </button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent className="border-border bg-card">
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Rescan every match?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            We'll look for songs again and re-check each one from scratch — meaning, style and sound —
+                            then rebuild this list. It usually takes a minute or two.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => rescan.mutate(snapshot.reference.id)}>
+                            Rescan
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
                   <Sheet open={filtersOpen} onOpenChange={openFilters}>
                     <SheetTrigger asChild>
                       <button
